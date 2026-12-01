@@ -69,4 +69,7 @@ export const ENV = {
   notifyRecovery: (process.env.NOTIFY_RECOVERY ?? "true") !== "false",
   // Used only in notification links; never as a request destination.
   dashboardUrl: process.env.DASHBOARD_URL ?? "",
+  // Raw strings only: this module also runs in the Edge runtime, so path handling lives in server/usage/agy-runner.ts.
+  agyCliPath: process.env.AGY_CLI_PATH ?? "agy",
+  agyHomeDir: process.env.AGY_HOME_DIR || null,
 };

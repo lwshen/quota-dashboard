@@ -1,4 +1,4 @@
-import type { ProviderCredentials, ProviderDescriptor, SourceMode } from "./adapter";
+import type { CliRunner, ProviderCredentials, ProviderDescriptor, SourceMode } from "./adapter";
 import { RateLimitedError, RefreshRejectedError, UnauthorizedError, runPipeline } from "./adapter";
 import type { HttpClient } from "./http";
 import type { UsageProvider, UsageSnapshot } from "./model";
@@ -27,6 +27,7 @@ interface Dependencies<Key extends string> {
   update(accountId: Key, credentials: ProviderCredentials, now: Date, revision: string): string | null;
   publish(accountId: Key, snapshot: UsageSnapshot | null, error: string | null, now: Date, issue?: UsageFetchIssue): void;
   http(provider: UsageProvider): HttpClient;
+  cli?(accountId: Key): CliRunner | undefined;
   descriptor?(provider: UsageProvider): ProviderDescriptor;
   now?(): Date;
 }
@@ -44,6 +45,7 @@ export function createUsageFetcher<Key extends string = UsageProvider>(deps: Dep
     const provider = initial.provider ?? accountId as UsageProvider;
     const desc = (deps.descriptor ?? getDescriptor)(provider);
     const http = deps.http(provider);
+    const cli = deps.cli?.(accountId);
     let refreshed = false;
     const isCurrent = () => deps.load(accountId)?.revision === current.revision;
     function assertCurrent() {
@@ -103,11 +105,11 @@ export function createUsageFetcher<Key extends string = UsageProvider>(deps: Dep
       }
       let snapshot: UsageSnapshot;
       try {
-        snapshot = await runPipeline(desc, current.mode, current.credentials, { now: now(), http });
+        snapshot = await runPipeline(desc, current.mode, current.credentials, { now: now(), http, cli });
       } catch (error) {
         if (!(error instanceof UnauthorizedError) || !desc.refresh || !current.credentials.refreshToken || refreshed) throw error;
         await refresh();
-        snapshot = await runPipeline(desc, current.mode, current.credentials, { now: now(), http });
+        snapshot = await runPipeline(desc, current.mode, current.credentials, { now: now(), http, cli });
       }
       assertCurrent();
       deps.publish(accountId, snapshot, null, now());

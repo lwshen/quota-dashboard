@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { mkdtempSync, rmSync } = require("node:fs");
-const { join } = require("node:path");
+const { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = require("node:fs");
+const { dirname, join } = require("node:path");
 const { tmpdir } = require("node:os");
 const { createWebLoader, webRequire } = require("./helpers/load-web.cjs");
 const core = require(join(process.env.QUOTA_TEST_BUILD_DIR, "index.js"));
@@ -13,7 +13,7 @@ function fixture() {
     dashboardPassword: "test", notifyAlertsEnabled: true, feishuWebhookUrl: "https://synthetic.invalid",
     notifyUsageThresholds: [80, 95], notifyBalanceThresholds: {}, notifyFailureThreshold: 3,
     notifyCooldownSeconds: 21600, notifyStaleSeconds: 1800, notifyRecovery: true, notifyMinUsedPercent: 80 };
-  const calls = [], messages = [];
+  const calls = [], messages = [], agyRuns = [];
   let authed = true;
   let safetyCheck = async () => {};
   let upstream = async (_url, headers) => ({ status: 200, headers: {}, body: JSON.stringify({
@@ -28,10 +28,18 @@ function fixture() {
     if (name === "@/runtime/env") return { ENV: env };
     if (name === "@/server/notify/feishu") return { FeishuChannel: FakeChannel };
     if (name === "@/server/security/ssrf") return { assertSafeBaseUrl: (...args) => safetyCheck(...args) };
+    if (name === "@/server/usage/agy-runner") return {
+      agyRunnerConfigFromEnv: () => ({ binary: "agy", homeRoot: join(directory, "agy") }),
+      removeAgyHomeQuietly: (...args) => load("server/usage/agy-runner.ts").removeAgyHomeQuietly(...args),
+      createAgyRunner: () => (accountId) => ({ async agyUsage() {
+        agyRuns.push(accountId);
+        return { stdout: agyReport, timedOut: false, authRequired: false, accountEmail: "user@example.com" };
+      } }),
+    };
   });
   const oldFetcher = globalThis.quotaUsageFetcher;
   delete globalThis.quotaUsageFetcher;
-  return { load, modules, env, calls, messages, get store() { return load("server/storage/index.ts"); },
+  return { load, modules, env, calls, messages, agyRuns, get store() { return load("server/storage/index.ts"); },
     set authed(value) { authed = value; }, set upstream(value) { upstream = value; },
     set safetyCheck(value) { safetyCheck = value; },
     close() {
@@ -42,6 +50,9 @@ function fixture() {
     } };
 }
 
+const agyReport = JSON.stringify({ status: "SUCCESS", command: { name: "usage", data: { groups: [
+  { name: "Gemini Models", buckets: [{ id: "gemini-5h", window: "5h", remaining_fraction: 0.75 }] },
+] } } });
 const stamp = new Date("2026-11-06T12:00:00Z");
 const sample = (used, provider = "codex") => ({ provider, primary: { usedPercent: used, usageKnown: true, windowMinutes: 300 }, secondary: null, tertiary: null, dataConfidence: "exact", updatedAt: stamp.toISOString() });
 const request = (method, body, path = "accounts") => new Request(`http://localhost/api/${path}`, { method, body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
@@ -132,6 +143,75 @@ test("account API adds unrestricted provider instances, validates metadata, and 
     assert.equal(f.store.getCredential(personal.id).credentials.bearerToken, "personal-secret");
     assert.equal(f.store.historyFor(personal.id).length, 1);
     assert.equal(core.listDescriptors().filter((item) => item.provider.startsWith("codex")).length, 1);
+  } finally { f.close(); }
+});
+
+async function waitForSnapshot(f, accountId) {
+  const deadline = Date.now() + 2000;
+  for (;;) {
+    const row = f.store.listSnapshots().find((entry) => entry.provider === accountId);
+    if (row) return row;
+    if (Date.now() > deadline) return null;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+test("deleting an agy account removes its agy home but keeps other homes", async () => {
+  const f = fixture();
+  try {
+    const accounts = f.load("app/api/accounts/route.ts");
+    const credentials = f.load("app/api/credentials/route.ts");
+    const root = join(dirname(f.env.dbPath), "agy");
+    const create = async (provider) => (await (await accounts.POST(request("POST", { provider, alias: provider }))).json()).account;
+    const [first, second] = [await create("agy"), await create("agy")];
+    const codex = await create("codex");
+    // Lets the fetches started by account creation finish before the homes are deleted.
+    for (const account of [first, second]) assert.ok(await waitForSnapshot(f, account.id));
+    const home = (id) => join(root, id);
+    for (const id of [first.id, second.id, codex.id]) {
+      mkdirSync(join(home(id), ".gemini"), { recursive: true });
+      writeFileSync(join(home(id), ".gemini", "token"), "secret");
+    }
+    assert.equal((await accounts.DELETE(new Request(`http://localhost/api/accounts?accountId=${first.id}`))).status, 200);
+    assert.equal(existsSync(home(first.id)), false);
+    assert.equal(existsSync(home(second.id)), true);
+    assert.equal((await credentials.DELETE(new Request(`http://localhost/api/credentials?accountId=${second.id}`))).status, 200);
+    assert.equal(existsSync(home(second.id)), false);
+    assert.equal((await accounts.DELETE(new Request(`http://localhost/api/accounts?accountId=${codex.id}`))).status, 200);
+    assert.equal(existsSync(home(codex.id)), true, "non-agy deletion must not touch agy homes");
+  } finally { f.close(); }
+});
+
+test("a newly created agy account is fetched at once and then polled without a credentials POST", async () => {
+  const f = fixture();
+  try {
+    const res = await f.load("app/api/accounts/route.ts").POST(request("POST", { provider: "agy", alias: "Antigravity" }));
+    assert.equal(res.status, 201);
+    const { account } = await res.json();
+    const credentials = (await (await f.load("app/api/credentials/route.ts").GET()).json()).credentials;
+    assert.deepEqual(credentials.map((entry) => [entry.accountId, entry.mode]), [[account.id, "cli"]]);
+    const first = await waitForSnapshot(f, account.id);
+    assert.ok(first, "creating the account fetches its usage");
+    assert.equal(first.snapshot.extraRateWindows[0].id, "agy-gemini-5h");
+    assert.deepEqual(f.agyRuns, [account.id]);
+    await f.load("server/usage/fetcher.ts").fetchAllConfigured();
+    assert.deepEqual(f.agyRuns, [account.id, account.id]);
+    assert.equal(f.calls.length, 0);
+  } finally { await new Promise((resolve) => setImmediate(resolve)); f.close(); }
+});
+
+test("the enable action restores a fieldless account's credentials row", async () => {
+  const f = fixture();
+  try {
+    const { account } = await (await f.load("app/api/accounts/route.ts").POST(request("POST", { provider: "agy", alias: "Antigravity" }))).json();
+    assert.ok(await waitForSnapshot(f, account.id));
+    const credentials = f.load("app/api/credentials/route.ts");
+    assert.equal((await credentials.DELETE(new Request(`http://localhost/api/credentials?accountId=${account.id}`))).status, 200);
+    assert.equal(f.store.getCredential(account.id), null);
+    const res = await credentials.POST(request("POST", { accountId: account.id, mode: "cli", fields: {}, action: "replace" }, "credentials"));
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).result.error, null);
+    assert.equal(f.store.getCredential(account.id).mode, "cli");
   } finally { f.close(); }
 });
 

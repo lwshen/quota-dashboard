@@ -7,6 +7,7 @@ import { fetchAndStore } from "@/server/usage/fetcher";
 import { assertSafeBaseUrl } from "@/server/security/ssrf";
 import { normalizeGrokCredentials } from "@quota/core/grok-auth";
 import { resetHealthAlertState } from "@/server/notify/alerts";
+import { removeAgyHomeQuietly } from "@/server/usage/agy-runner";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,7 +47,7 @@ export async function POST(req: Request) {
     (body.provider !== undefined && typeof body.provider !== "string") ||
     (body.fields != null && (typeof body.fields !== "object" || Array.isArray(body.fields))) ||
     (body.action != null && body.action !== "update" && body.action !== "replace") ||
-    (body.mode != null && !["auto", "api", "oauth", "web"].includes(body.mode)) ||
+    (body.mode != null && !["auto", "api", "oauth", "web", "cli"].includes(body.mode)) ||
     (body.clearFields != null && (!Array.isArray(body.clearFields) || body.clearFields.some((key) => typeof key !== "string")))) {
     return NextResponse.json({ error: "凭据请求格式不正确" }, { status: 400 });
   }
@@ -110,7 +111,9 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   const params = new URL(req.url).searchParams;
   const accountId = params.get("accountId") ?? params.get("provider") ?? "";
-  if (!getAccount(accountId)) return NextResponse.json({ error: "账号不存在" }, { status: 404 });
+  const account = getAccount(accountId);
+  if (!account) return NextResponse.json({ error: "账号不存在" }, { status: 404 });
   deleteCredential(accountId);
+  if (account.provider === "agy") await removeAgyHomeQuietly(accountId);
   return NextResponse.json({ ok: true });
 }

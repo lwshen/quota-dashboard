@@ -52,6 +52,7 @@ quota-dashboard/
 | **Codex**    | OAuth usage (`chatgpt.com/backend-api/wham/usage`) | access token + account id (+refresh) | 5h/7d/Spark 窗口 + Credits 余额与工作区月额度 |
 | **Grok**     | CLI billing proxy，Bearer gRPC-web 作为后备        | Grok CLI access token                | 额度用量、重置时间、产品明细、套餐及预付余额  |
 | **RightAPI** | account (`www.rightapi.ai/auth/me`)                | user token                           | 余额（无窗口）                                |
+| **agy**      | 服务端运行 Antigravity CLI（`agy -p /usage`）      | 每个账号单独登录 `agy`（无需填写）   | Gemini 与 Claude/GPT 的 5 小时/每周配额       |
 
 凭据获取方式见各 `providers/*.ts` 顶部注释。在账号配置中，Claude 和所有 Codex 账号均支持选择 JSON 文件或粘贴 JSON 字符串，可使用本机 `~/.claude/.credentials.json`、`~/.codex/auth.json` 的完整内容、其中的 `claudeAiOauth` / `tokens` 对象，或扁平的 Token 对象。导入后会填入表单供检查，包含可用的 Refresh Token 和 Codex Account ID，检查后再保存。JSON 在浏览器内解析（最大 1 MB），保存时仅提交支持的凭据字段，也可继续手动填写。
 
@@ -199,6 +200,32 @@ docker run -p 3000:3000 \
 ```
 
 > 自托管请跑成**常驻进程**（standalone / Docker），不要用 serverless —— 后台轮询与 token 刷新依赖长生命周期进程。
+
+### Antigravity（agy CLI）
+
+`agy` provider 在服务端运行 Google 的 Antigravity CLI（`agy -p /usage`）。Docker 镜像内置固定版本的 `agy`（版本号和 SHA-512 是 `Dockerfile` 里的构建参数），路径为 `/opt/agy/bin/agy`；每个账号的登录状态保存在 `/app/apps/web/data/agy/<账号 ID>`。非 Docker 部署需要自行安装 `agy`，并设置 `AGY_CLI_PATH`（默认 `agy`）和 `AGY_HOME_DIR`（默认是数据库所在目录下的 `agy`）。
+
+先用 **Antigravity (agy CLI)** provider 新建账号，再在服务器终端登录一次。账号配置页会显示已填好账号 ID 的两种登录命令：
+
+```bash
+# Docker 部署
+docker exec -it <容器名> node scripts/agy-login.mjs <账号 ID>
+# 直接部署，在仓库根目录运行
+node scripts/agy-login.mjs <账号 ID>
+```
+
+在浏览器登录 Google 账号，并把授权码粘贴回终端。登录成功后输入 `/exit`（或连按两次 Ctrl-C）退出 `agy`，再回到配置页点击「重新获取用量」。
+
+登录状态保存在数据卷里，只要挂载同一个卷，重建容器后无需重新登录。
+
+已知限制：
+
+- Docker 构建需要 BuildKit（依赖 `TARGETARCH`）。
+- 登录需要服务器上的交互式终端：授权码要回填给发起登录的那个进程，且只等待 60 秒，无法在网页里完成。
+- 托管平台的网页终端尚未测试过这个流程。
+- 镜像体积增加约 265 MB。
+- 已禁用 `agy` 自动更新；升级时修改 `Dockerfile` 中的 `AGY_VERSION` 和两个 SHA-512 构建参数。
+- token 是数据卷里权限为 `0600` 的明文文件，不会用 `APP_ENC_KEY` 加密。
 
 ## 安全说明
 

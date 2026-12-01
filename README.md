@@ -52,6 +52,7 @@ See the [architecture and maintenance guide (Chinese)](./docs/architecture.zh-CN
 | **Codex**    | OAuth usage (`chatgpt.com/backend-api/wham/usage`) | access token + account id (+refresh) | 5h/7d + Spark windows; Credits balance and workspace monthly cap     |
 | **Grok**     | CLI billing proxy, with bearer gRPC-web fallback   | Grok CLI access token                | Credit usage + reset time, product breakdown, plan, prepaid balance  |
 | **RightAPI** | account (`www.rightapi.ai/auth/me`)                | user token                           | Balance (no window)                                                  |
+| **agy**      | Antigravity CLI on the server (`agy -p /usage`)    | per-account `agy` login (no fields)  | Gemini and Claude/GPT 5h/weekly quotas                               |
 
 See the comment at the top of each `providers/*.ts` for how to obtain credentials. In account settings, Claude and all Codex accounts support importing a JSON file or pasting a JSON string from `~/.claude/.credentials.json` or `~/.codex/auth.json`. Full credential files, their `claudeAiOauth` / `tokens` objects, and flat token objects are supported. Imports fill the form for review before saving, including refresh tokens and Codex account IDs when present. Parsing happens in the browser (1 MB maximum); only supported credential fields are submitted when you save. Manual entry remains available.
 
@@ -206,6 +207,32 @@ docker run -p 3000:3000 \
 ```
 
 > When self-hosting, run it as a **long-lived process** (standalone / Docker); do not use serverless — background polling and token refresh depend on a long-lived process.
+
+### Antigravity (agy CLI)
+
+The `agy` provider runs Google's Antigravity CLI (`agy -p /usage`) on the server. The Docker image bakes in a pinned `agy` (version and SHA-512 are build args in the `Dockerfile`) at `/opt/agy/bin/agy`, with each account's login state kept in `/app/apps/web/data/agy/<account ID>`. For a non-Docker deployment, install `agy` yourself and set `AGY_CLI_PATH` (default `agy`) and `AGY_HOME_DIR` (default `agy` next to the database).
+
+Create an account with the **Antigravity (agy CLI)** provider, then log in once from a server terminal. The account's settings page shows both login commands with its account ID filled in:
+
+```bash
+# Docker
+docker exec -it <container> node scripts/agy-login.mjs <account ID>
+# Without Docker, from the repository root
+node scripts/agy-login.mjs <account ID>
+```
+
+Sign in with Google in the browser and paste the authorization code back into the terminal. Once the login succeeds, quit `agy` with `/exit` (or press Ctrl-C twice), then click 「重新获取用量」 (refetch usage) on the settings page.
+
+The login state lives in the data volume, so it survives container rebuilds as long as the same volume is mounted.
+
+Known limitations:
+
+- The Docker build needs BuildKit (it relies on `TARGETARCH`).
+- Login needs an interactive terminal on the server; the authorization code must be pasted back into the process that started the login, and it only waits 60 seconds. It cannot be completed in the web UI.
+- Web terminals of hosting platforms have not been tested for this flow.
+- The image grows by about 265 MB.
+- `agy` auto-update is disabled. To upgrade, bump `AGY_VERSION` and both SHA-512 build args in the `Dockerfile`.
+- The token is a plaintext `0600` file in the data volume; it is not encrypted with `APP_ENC_KEY`.
 
 ## Security notes
 
