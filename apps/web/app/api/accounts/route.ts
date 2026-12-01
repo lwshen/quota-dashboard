@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { isProvider } from "@quota/core";
-import { createAccount, deleteAccount, getAccount, listAccounts, updateAccount } from "@/server/storage";
+import { getDescriptor, isProvider } from "@quota/core";
+import { createAccount, deleteAccount, getAccount, listAccounts, saveCredential, updateAccount } from "@/server/storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,6 +22,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "请选择服务商，并填写 1–80 字的别名；分组最多 80 字，不能包含控制字符。" }, { status: 400 });
   }
   const account = createAccount(body.provider, body.alias.trim(), body.groupName?.trim() ?? "");
+  // Polling only visits credential rows, and a fieldless provider has no form to submit one.
+  if (getDescriptor(account.provider).credentialFields.length === 0) saveCredential(account.id, "cli", {}, new Date());
   return NextResponse.json({ account }, { status: 201 });
 }
 

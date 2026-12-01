@@ -3,6 +3,7 @@ import { createUsageFetcher, nodeHttpClient } from "@quota/core";
 import { ENV } from "@/runtime/env";
 import { detectAndNotifyAlerts, detectAndNotifyResets } from "@/server/notify";
 import { getCredential, listCredentials, saveSnapshot, updateCredentialSecret } from "@/server/storage";
+import { agyRunnerConfigFromEnv, createAgyRunner } from "@/server/usage/agy-runner";
 
 function debugHttpClient(provider: UsageProvider): HttpClient {
   if (!ENV.debug) return nodeHttpClient;
@@ -18,12 +19,15 @@ function debugHttpClient(provider: UsageProvider): HttpClient {
   };
 }
 
+const agy = createAgyRunner(agyRunnerConfigFromEnv());
+
 // Route handlers and instrumentation may load separate copies of this module.
 const processState = globalThis as typeof globalThis & { quotaUsageFetcher?: ReturnType<typeof createUsageFetcher<string>> };
 export const fetchAndStore = processState.quotaUsageFetcher ??= createUsageFetcher<string>({
   load: getCredential,
   update: updateCredentialSecret,
   http: debugHttpClient,
+  cli: (accountId) => getCredential(accountId)?.provider === "agy" ? agy(accountId) : undefined,
   publish(provider, snapshot, error, now, issue) {
     if (snapshot) detectAndNotifyResets(provider, snapshot, now);
     detectAndNotifyAlerts(provider, snapshot, issue, now);

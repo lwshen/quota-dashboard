@@ -13,7 +13,7 @@ function fixture() {
     dashboardPassword: "test", notifyAlertsEnabled: true, feishuWebhookUrl: "https://synthetic.invalid",
     notifyUsageThresholds: [80, 95], notifyBalanceThresholds: {}, notifyFailureThreshold: 3,
     notifyCooldownSeconds: 21600, notifyStaleSeconds: 1800, notifyRecovery: true, notifyMinUsedPercent: 80 };
-  const calls = [], messages = [];
+  const calls = [], messages = [], agyRuns = [];
   let authed = true;
   let safetyCheck = async () => {};
   let upstream = async (_url, headers) => ({ status: 200, headers: {}, body: JSON.stringify({
@@ -28,10 +28,17 @@ function fixture() {
     if (name === "@/runtime/env") return { ENV: env };
     if (name === "@/server/notify/feishu") return { FeishuChannel: FakeChannel };
     if (name === "@/server/security/ssrf") return { assertSafeBaseUrl: (...args) => safetyCheck(...args) };
+    if (name === "@/server/usage/agy-runner") return {
+      agyRunnerConfigFromEnv: () => ({ binary: "agy", homeRoot: join(directory, "agy") }),
+      createAgyRunner: () => (accountId) => ({ async agyUsage() {
+        agyRuns.push(accountId);
+        return { stdout: agyReport, timedOut: false, authRequired: false, accountEmail: "user@example.com" };
+      } }),
+    };
   });
   const oldFetcher = globalThis.quotaUsageFetcher;
   delete globalThis.quotaUsageFetcher;
-  return { load, modules, env, calls, messages, get store() { return load("server/storage/index.ts"); },
+  return { load, modules, env, calls, messages, agyRuns, get store() { return load("server/storage/index.ts"); },
     set authed(value) { authed = value; }, set upstream(value) { upstream = value; },
     set safetyCheck(value) { safetyCheck = value; },
     close() {
@@ -42,6 +49,9 @@ function fixture() {
     } };
 }
 
+const agyReport = JSON.stringify({ status: "SUCCESS", command: { name: "usage", data: { groups: [
+  { name: "Gemini Models", buckets: [{ id: "gemini-5h", window: "5h", remaining_fraction: 0.75 }] },
+] } } });
 const stamp = new Date("2026-11-06T12:00:00Z");
 const sample = (used, provider = "codex") => ({ provider, primary: { usedPercent: used, usageKnown: true, windowMinutes: 300 }, secondary: null, tertiary: null, dataConfidence: "exact", updatedAt: stamp.toISOString() });
 const request = (method, body, path = "accounts") => new Request(`http://localhost/api/${path}`, { method, body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
@@ -133,6 +143,21 @@ test("account API adds unrestricted provider instances, validates metadata, and 
     assert.equal(f.store.historyFor(personal.id).length, 1);
     assert.equal(core.listDescriptors().filter((item) => item.provider.startsWith("codex")).length, 1);
   } finally { f.close(); }
+});
+
+test("a newly created agy account is polled without a credentials POST", async () => {
+  const f = fixture();
+  try {
+    const res = await f.load("app/api/accounts/route.ts").POST(request("POST", { provider: "agy", alias: "Antigravity" }));
+    assert.equal(res.status, 201);
+    const { account } = await res.json();
+    const credentials = (await (await f.load("app/api/credentials/route.ts").GET()).json()).credentials;
+    assert.deepEqual(credentials.map((entry) => [entry.accountId, entry.mode]), [[account.id, "cli"]]);
+    await f.load("server/usage/fetcher.ts").fetchAllConfigured();
+    assert.deepEqual(f.agyRuns, [account.id]);
+    assert.equal(f.calls.length, 0);
+    assert.equal(f.store.listSnapshots().find((row) => row.provider === account.id).snapshot.extraRateWindows[0].id, "agy-gemini-5h");
+  } finally { await new Promise((resolve) => setImmediate(resolve)); f.close(); }
 });
 
 test("credentials, target refresh, polling, dashboard and history stay isolated for the same provider", async () => {
