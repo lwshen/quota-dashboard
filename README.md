@@ -4,7 +4,9 @@
 
 A self-hosted dashboard for AI subscriptions and API accounts. Track quota windows and balances across multiple accounts, inspect usage history, and get quota and account-health alerts in Feishu. The server collects usage and stores snapshots in SQLite.
 
-![Dashboard with accounts grouped by team](./docs/screenshots/multi-account/dashboard-dark.png)
+![Dashboard showing quota windows for four accounts across two groups](./docs/screenshots/dashboard.png)
+
+All screenshots use mock accounts and usage data.
 
 ## Run locally
 
@@ -40,9 +42,13 @@ Open **账号管理** (Accounts) → **新增账号** (Add account). Choose a pr
 
 Existing installations automatically migrate legacy slots, including `codex` and `codex2`, to accounts while preserving credentials, history, and enabled states.
 
+![Account management with group and status filters, plus controls to enable or disable accounts](./docs/screenshots/account-management.png)
+
 ## View usage and history
 
-Choose **历史曲线** (History) on a card to view the past 24 hours, 7 days, or 30 days. Choose a quota window to see its latest, minimum, and maximum recorded usage. Markers show detected resets, and gaps indicate unknown usage or missing samples. Chart times use the browser’s timezone. [History preview](./docs/screenshots/usage-history/desktop-dark.png)
+Choose **历史曲线** (History) on a card to view the past 24 hours, 7 days, or 30 days. Choose a quota window to see its latest, minimum, and maximum recorded usage. Markers show detected resets, and gaps indicate unknown usage or missing samples. Chart times use the browser’s timezone.
+
+![Codex usage history showing four quota resets and a gap in sampling](./docs/screenshots/usage-history.png)
 
 The dashboard and quota history are publicly readable by anyone who can reach the service. Visitors can see aliases, groups, and quota usage. Account identity, balances, and spend require administrator access. Restrict access at the reverse proxy or network level if the dashboard itself should be private.
 
