@@ -18,11 +18,23 @@ test("agy accounts show the login command instead of credential fields", () => {
     onBusyChange() {}, onSaved: async () => {},
   }));
   assert.match(html, /在服务器上登录 agy/);
-  assert.match(html, /node scripts\/agy-login\.mjs acct-1/);
+  assert.match(html, /<code>docker exec -it &lt;容器名&gt; node scripts\/agy-login\.mjs acct-1<\/code>/);
+  assert.match(html, /<code>node scripts\/agy-login\.mjs acct-1<\/code>/);
+  assert.match(html, /仓库根目录/);
   assert.match(html, /重新获取用量/);
   assert.doesNotMatch(html, /凭据在服务端加密存储/);
   assert.doesNotMatch(html, /账户凭据/);
   assert.doesNotMatch(html, /保存并获取用量|保存凭据/);
+});
+
+test("a fieldless account without a credentials row offers a primary enable action", () => {
+  const html = renderToStaticMarkup(React.createElement(AddCredentialForm, {
+    provider: { provider: "agy", label: "Antigravity (agy CLI)", enabled: true, credentialFields: [] },
+    accountId: "acct-1",
+    onBusyChange() {}, onSaved: async () => {},
+  }));
+  assert.match(html, /<button type="submit" class="btn-primary"[^>]*>启用并获取用量<\/button>/);
+  assert.doesNotMatch(html, /重新获取用量/);
 });
 
 test("agy cards render quota windows without primary lanes", () => {

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { parseGrokAuthFile, type GrokAuthImport } from "@quota/core/grok-auth";
 import { credentialStatus, type CredentialFieldMeta, type CredentialMeta, type ProviderMeta } from "@/shared/provider-management";
-import { agyLoginCommand } from "@/shared/agy";
+import { agyLoginCommands } from "@/shared/agy";
 import { CredentialJsonImport } from "@/components/accounts/CredentialJsonImport";
 
 export function AddCredentialForm({ provider, accountId, credential, onBusyChange, onSaved }: {
@@ -28,6 +28,9 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
   const extraFields = provider.credentialFields.filter((f) => !mainFields.includes(f));
   const status = credentialStatus(credential);
   const hasFields = provider.credentialFields.length > 0;
+  // A fieldless provider only needs a credentials row to be polled.
+  const canEnable = !hasFields && !credential;
+  const loginCommands = agyLoginCommands(accountId ?? provider.provider);
 
   useEffect(() => {
     if (Object.keys(errors).length) form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
@@ -73,7 +76,7 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
     try {
       const res = await fetch("/api/credentials", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accountId: accountId ?? provider.provider, fields, action: "replace" }),
+        body: JSON.stringify({ accountId: accountId ?? provider.provider, ...(hasFields ? {} : { mode: "cli" }), fields, action: "replace" }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -85,11 +88,12 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
       setRevealed({});
       setAccounts([]);
       setScope("");
+      const saved = hasFields ? "凭据已保存" : "已启用查询";
       setFeedback(data.disabled
-        ? { text: "凭据已保存。此账号尚未启用，未获取用量；可在下方启用并获取用量。" }
+        ? { text: `${saved}。此账号尚未启用，未获取用量；可在下方启用并获取用量。` }
         : data.result?.error
-          ? { text: `凭据已保存，但获取用量失败：${data.result.error}`, error: true }
-          : { text: "凭据已保存，已获取最新用量。" });
+          ? { text: `${saved}，但获取用量失败：${data.result.error}`, error: true }
+          : { text: `${saved}，已获取最新用量。` });
       await reloadAfterSave();
     } catch (e) { setFeedback({ text: e instanceof Error ? e.message : "保存失败，请重试", error: true }); }
     finally { setWorking(false); }
@@ -192,8 +196,9 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
       </section>}
       {provider.provider === "agy" && <section className="credential-import">
         <h3 className="flabel">在服务器上登录 agy</h3>
-        <p className="fhelp">此账号通过服务器上的 agy CLI 查询额度，不需要在这里填写凭据。首次使用或提示登录失效时，在服务器终端运行下面的命令，按提示在浏览器登录 Google 账号并粘贴授权码，然后点击『重新获取用量』。</p>
-        <p className="fhelp"><code>{agyLoginCommand(accountId ?? provider.provider)}</code></p>
+        <p className="fhelp">此账号通过服务器上的 agy CLI 查询额度，不需要在这里填写凭据。首次使用或提示登录失效时，在服务器终端运行下面的命令，按提示在浏览器登录 Google 账号并粘贴授权码；登录成功后输入 /exit 退出 agy，再点击下方按钮获取用量。</p>
+        <p className="fhelp">Docker 部署：<code>{loginCommands.docker}</code></p>
+        <p className="fhelp">直接部署（在仓库根目录运行）：<code>{loginCommands.local}</code></p>
       </section>}
       {hasFields && <section className="credential-fields-section" aria-labelledby="credential-fields-title"><div className="credential-section-heading"><h3 id="credential-fields-title">账户凭据</h3><p className="management-help">凭据在服务端加密存储，保存后不会返回前端。</p>{credential && <p className="management-help">重新保存会覆盖现有凭据并清除历史用量。请填写完整凭据，可选项留空会清除旧值。</p>}</div>{mainFields.map(renderField)}</section>}
       {extraFields.length > 0 && <details className="credential-advanced" open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
@@ -205,6 +210,7 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
         <div className="credential-footer-actions">
         {credential && <button type="button" className="btn-ghost" disabled={busy} onClick={() => fetchUsage(!provider.enabled)}>{provider.enabled ? "重新获取用量" : "启用并获取用量"}</button>}
         {hasFields && <button type="submit" className="btn-primary" disabled={busy || (accounts.length > 1 && !scope)}>{busy ? "处理中…" : provider.enabled ? "保存并获取用量" : "保存凭据"}</button>}
+        {canEnable && <button type="submit" className="btn-primary" disabled={busy}>{busy ? "处理中…" : "启用并获取用量"}</button>}
         </div>
       </div>
     </form>
