@@ -7,16 +7,10 @@ import { fetchAndStore } from "@/server/usage/fetcher";
 import { assertSafeBaseUrl } from "@/server/security/ssrf";
 import { normalizeGrokCredentials } from "@quota/core/grok-auth";
 import { resetHealthAlertState } from "@/server/notify/alerts";
-import { agyRunnerConfigFromEnv, removeAgyHome } from "@/server/usage/agy-runner";
+import { removeAgyHomeQuietly } from "@/server/usage/agy-runner";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-// The DB rows are already gone; a leftover directory must not turn the deletion into an error.
-async function removeAgyHomeQuietly(accountId: string) {
-  try { await removeAgyHome(agyRunnerConfigFromEnv().homeRoot, accountId); }
-  catch { console.warn(`Failed to remove agy home for account ${accountId}`); }
-}
 
 // Never return any secret.
 export async function GET() {

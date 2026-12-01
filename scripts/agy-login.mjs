@@ -21,8 +21,9 @@ if (!ACCOUNT_ID.test(accountId)) {
   process.exit(1);
 }
 
+// Relative paths resolve against apps/web, the server's working directory.
 const homeRoot = process.env.AGY_HOME_DIR
-  ? resolve(process.env.AGY_HOME_DIR)
+  ? resolve(webDir, process.env.AGY_HOME_DIR)
   : join(dirname(resolve(webDir, process.env.DATABASE_PATH ?? "./data/quota.sqlite")), "agy");
 const home = join(homeRoot, accountId);
 await mkdir(home, { recursive: true, mode: 0o700 });
@@ -38,12 +39,13 @@ for (const key of [...PASSTHROUGH_ENV, "TERM"]) {
   if (process.env[key] != null) env[key] = process.env[key];
 }
 
+console.log("在浏览器登录成功后，输入 /exit（或连按两次 Ctrl-C）退出 agy。");
 const child = spawn(process.env.AGY_CLI_PATH || "agy", [], { stdio: "inherit", env });
 child.once("error", (error) => {
   console.error(error.code === "ENOENT" ? "未找到 agy，可通过 AGY_CLI_PATH 指定路径" : `启动 agy 失败：${error.message}`);
   process.exit(1);
 });
 child.once("exit", (code, signal) => {
-  console.log("登录完成后回到仪表盘点击「重新获取用量」");
+  if (code === 0) console.log("agy 已退出。如已登录成功，请回到仪表盘点击「重新获取用量」。");
   process.exit(code ?? (signal ? 1 : 0));
 });

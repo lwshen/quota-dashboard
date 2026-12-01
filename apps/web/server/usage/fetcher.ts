@@ -27,7 +27,8 @@ export const fetchAndStore = processState.quotaUsageFetcher ??= createUsageFetch
   load: getCredential,
   update: updateCredentialSecret,
   http: debugHttpClient,
-  cli: (accountId) => getCredential(accountId)?.provider === "agy" ? agy(accountId) : undefined,
+  // The runner is lazy and only agy strategies call it, so every account can get one.
+  cli: (accountId) => agy(accountId),
   publish(provider, snapshot, error, now, issue) {
     if (snapshot) detectAndNotifyResets(provider, snapshot, now);
     detectAndNotifyAlerts(provider, snapshot, issue, now);

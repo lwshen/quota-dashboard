@@ -99,6 +99,13 @@ test("agy snapshot carries the parsed windows and the signed-in email", async ()
   assert.equal(anon.identity, null);
 });
 
+test("agy keeps a complete report that arrived before the timeout", async () => {
+  const snap = await agyStrategy().fetch({}, agyCtx(runner({ stdout: report(groups().slice(0, 2)), timedOut: true })));
+  assert.equal(snap.extraRateWindows.length, 4);
+  const failed = agyStrategy().fetch({}, agyCtx(runner({ stdout: '{"status":"ERROR","error":"boom"}', timedOut: true })));
+  await assert.rejects(failed, (e) => e instanceof core.UpstreamError && e.message.includes("超时"));
+});
+
 test("agy maps runner outcomes to typed errors", async () => {
   const run = (cli) => agyStrategy().fetch({}, agyCtx(cli));
   await assert.rejects(run(runner({ authRequired: true })), (e) => e instanceof core.UnauthorizedError && e.message.includes("agy 未登录"));

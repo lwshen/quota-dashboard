@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import type { CliRunner, CliRunResult } from "@quota/core";
@@ -38,8 +38,25 @@ export function agyRunnerConfigFromEnv(): AgyRunnerConfig {
   };
 }
 
+// One agy per process; kept on globalThis because route bundles may load separate copies of this module.
+const processState = globalThis as typeof globalThis & { quotaAgyQueue?: Promise<unknown> };
+
+function enqueue<T>(task: () => Promise<T>): Promise<T> {
+  const next = (processState.quotaAgyQueue ?? Promise.resolve()).then(task);
+  processState.quotaAgyQueue = next.catch(() => undefined);
+  return next;
+}
+
+// Queued behind runs so an active run cannot outlive, or recreate, a deleted account's home.
 export async function removeAgyHome(homeRoot: string, accountId: string): Promise<void> {
-  await rm(agyHomeFor(homeRoot, accountId), { recursive: true, force: true });
+  const home = agyHomeFor(homeRoot, accountId);
+  return enqueue(() => rm(home, { recursive: true, force: true }));
+}
+
+// The DB rows are already gone; a leftover directory must not turn the deletion into an error.
+export async function removeAgyHomeQuietly(accountId: string, homeRoot = agyRunnerConfigFromEnv().homeRoot): Promise<void> {
+  try { await removeAgyHome(homeRoot, accountId); }
+  catch { console.warn(`Failed to remove agy home for account ${accountId}`); }
 }
 
 // Never require() the token: a parse error would echo its contents into logs.
@@ -69,7 +86,7 @@ function killGroup(pid: number | undefined): void {
 
 async function runAgy(config: AgyRunnerConfig, accountId: string): Promise<CliRunResult> {
   const home = agyHomeFor(config.homeRoot, accountId);
-  await mkdir(home, { recursive: true, mode: 0o700 });
+  // Only the login script creates the home; a token file implies it exists.
   const accountEmail = await readAccountEmail(agyTokenPath(home));
   // Without a token agy prints a login URL and then blocks for a minute.
   if (accountEmail === undefined) return { stdout: "", timedOut: false, authRequired: true, accountEmail: null };
@@ -94,7 +111,8 @@ async function runAgy(config: AgyRunnerConfig, accountId: string): Promise<CliRu
     }
     return await spawnAgy(config, privateDir, env, accountEmail);
   } finally {
-    await rm(privateDir, { recursive: true, force: true });
+    // A leftover temp dir must not turn a finished run into a failure.
+    await rm(privateDir, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 
@@ -129,11 +147,13 @@ async function spawnAgy(config: AgyRunnerConfig, cwd: string, env: Record<string
   });
   // stderr may carry the login URL; it is matched in memory and never logged or returned.
   child.stderr.on("data", (chunk: Buffer) => {
-    stderrTail = (stderrTail + chunk.toString("utf8")).slice(-512);
-    if (!authRequired && stderrTail.includes(AUTH_PROMPT)) {
+    const text = stderrTail + chunk.toString("utf8");
+    if (!authRequired && text.includes(AUTH_PROMPT)) {
       authRequired = true;
       stop();
     }
+    // The prompt and a long login URL can arrive in one chunk, so search before trimming; keep just enough for a split prompt.
+    stderrTail = text.slice(-(AUTH_PROMPT.length - 1));
   });
   // Descendants inherit the pipes; ending the group lets "close" fire once the leader is gone.
   child.once("exit", stop);
@@ -153,15 +173,8 @@ async function spawnAgy(config: AgyRunnerConfig, cwd: string, env: Record<string
   return { stdout: Buffer.concat(chunks).toString("utf8"), timedOut, authRequired, accountEmail };
 }
 
-// One agy per process; kept on globalThis because route bundles may load separate copies of this module.
-const processState = globalThis as typeof globalThis & { quotaAgyQueue?: Promise<unknown> };
-
 export function createAgyRunner(config: AgyRunnerConfig): (accountId: string) => CliRunner {
   return (accountId) => ({
-    agyUsage() {
-      const run = (processState.quotaAgyQueue ?? Promise.resolve()).then(() => runAgy(config, accountId));
-      processState.quotaAgyQueue = run.catch(() => undefined);
-      return run;
-    },
+    agyUsage: () => enqueue(() => runAgy(config, accountId)),
   });
 }

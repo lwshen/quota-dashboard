@@ -113,9 +113,10 @@ const agyCliStrategy: ProviderFetchStrategy = {
     if (run.authRequired) {
       throw new UnauthorizedError("agy 未登录或登录已失效，请在服务器上运行 node scripts/agy-login.mjs <账号 ID> 重新登录");
     }
-    if (run.timedOut) throw new UpstreamError(undefined, "agy 查询超时");
+    // A run can be killed after it already printed a complete report.
     const windows = parseAgyUsageReport(run.stdout);
     if (!windows) {
+      if (run.timedOut) throw new UpstreamError(undefined, "agy 查询超时");
       const root = asRecord(safeJson(run.stdout));
       if (root?.status === "ERROR") {
         const error = nonEmptyString(root.error) ?? "";

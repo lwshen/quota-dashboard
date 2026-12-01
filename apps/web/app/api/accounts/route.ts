@@ -1,16 +1,11 @@
 import { NextResponse } from "next/server";
 import { getDescriptor, isProvider } from "@quota/core";
 import { createAccount, deleteAccount, getAccount, listAccounts, saveCredential, updateAccount } from "@/server/storage";
-import { agyRunnerConfigFromEnv, removeAgyHome } from "@/server/usage/agy-runner";
+import { removeAgyHomeQuietly } from "@/server/usage/agy-runner";
+import { fetchAndStore } from "@/server/usage/fetcher";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-// The DB rows are already gone; a leftover directory must not turn the deletion into an error.
-async function removeAgyHomeQuietly(accountId: string) {
-  try { await removeAgyHome(agyRunnerConfigFromEnv().homeRoot, accountId); }
-  catch { console.warn(`Failed to remove agy home for account ${accountId}`); }
-}
 
 function validName(value: unknown, required = false): value is string {
   return typeof value === "string" && value.trim().length <= 80 && (!required || value.trim().length > 0)
@@ -30,7 +25,11 @@ export async function POST(req: Request) {
   }
   const account = createAccount(body.provider, body.alias.trim(), body.groupName?.trim() ?? "");
   // Polling only visits credential rows, and a fieldless provider has no form to submit one.
-  if (getDescriptor(account.provider).credentialFields.length === 0) saveCredential(account.id, "cli", {}, new Date());
+  if (getDescriptor(account.provider).credentialFields.length === 0) {
+    saveCredential(account.id, "cli", {}, new Date());
+    // Shows the login state right away instead of waiting for the next poll; the fetcher records its own errors.
+    void fetchAndStore(account.id).catch((error) => console.error("[accounts] initial fetch failed", error));
+  }
   return NextResponse.json({ account }, { status: 201 });
 }
 

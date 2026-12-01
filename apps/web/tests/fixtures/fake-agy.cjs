@@ -29,6 +29,21 @@ switch (scenario) {
     process.stderr.write("Authentication required. Please visit the URL to log in:\n");
     setTimeout(() => {}, 60_000);
     break;
+  case "auth-long-url":
+    // Real agy prints the prompt and a ~700-char OAuth URL in one write.
+    process.stderr.write(`Authentication required. Please visit the URL to log in:\n  https://accounts.google.com/o/oauth2/auth?${"x".repeat(800)}\n`);
+    hang();
+    break;
+  case "auth-split":
+    process.stderr.write("Authentication req");
+    setTimeout(() => {
+      process.stderr.write(`uired. Please visit the URL to log in:\n  https://accounts.google.com/o/oauth2/auth?${"x".repeat(800)}\n`);
+      hang();
+    }, 200);
+    break;
+  case "fail":
+    process.exit(3);
+    break;
   case "hang": {
     const grandchild = spawn("sleep", ["300"], { stdio: "ignore" });
     writeFileSync(join(home, "grandchild.pid"), String(grandchild.pid));

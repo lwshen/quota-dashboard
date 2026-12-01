@@ -30,7 +30,7 @@ function fixture() {
     if (name === "@/server/security/ssrf") return { assertSafeBaseUrl: (...args) => safetyCheck(...args) };
     if (name === "@/server/usage/agy-runner") return {
       agyRunnerConfigFromEnv: () => ({ binary: "agy", homeRoot: join(directory, "agy") }),
-      removeAgyHome: (...args) => load("server/usage/agy-runner.ts").removeAgyHome(...args),
+      removeAgyHomeQuietly: (...args) => load("server/usage/agy-runner.ts").removeAgyHomeQuietly(...args),
       createAgyRunner: () => (accountId) => ({ async agyUsage() {
         agyRuns.push(accountId);
         return { stdout: agyReport, timedOut: false, authRequired: false, accountEmail: "user@example.com" };
@@ -146,6 +146,16 @@ test("account API adds unrestricted provider instances, validates metadata, and 
   } finally { f.close(); }
 });
 
+async function waitForSnapshot(f, accountId) {
+  const deadline = Date.now() + 2000;
+  for (;;) {
+    const row = f.store.listSnapshots().find((entry) => entry.provider === accountId);
+    if (row) return row;
+    if (Date.now() > deadline) return null;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 test("deleting an agy account removes its agy home but keeps other homes", async () => {
   const f = fixture();
   try {
@@ -155,6 +165,8 @@ test("deleting an agy account removes its agy home but keeps other homes", async
     const create = async (provider) => (await (await accounts.POST(request("POST", { provider, alias: provider }))).json()).account;
     const [first, second] = [await create("agy"), await create("agy")];
     const codex = await create("codex");
+    // Lets the fetches started by account creation finish before the homes are deleted.
+    for (const account of [first, second]) assert.ok(await waitForSnapshot(f, account.id));
     const home = (id) => join(root, id);
     for (const id of [first.id, second.id, codex.id]) {
       mkdirSync(join(home(id), ".gemini"), { recursive: true });
@@ -170,7 +182,7 @@ test("deleting an agy account removes its agy home but keeps other homes", async
   } finally { f.close(); }
 });
 
-test("a newly created agy account is polled without a credentials POST", async () => {
+test("a newly created agy account is fetched at once and then polled without a credentials POST", async () => {
   const f = fixture();
   try {
     const res = await f.load("app/api/accounts/route.ts").POST(request("POST", { provider: "agy", alias: "Antigravity" }));
@@ -178,11 +190,29 @@ test("a newly created agy account is polled without a credentials POST", async (
     const { account } = await res.json();
     const credentials = (await (await f.load("app/api/credentials/route.ts").GET()).json()).credentials;
     assert.deepEqual(credentials.map((entry) => [entry.accountId, entry.mode]), [[account.id, "cli"]]);
-    await f.load("server/usage/fetcher.ts").fetchAllConfigured();
+    const first = await waitForSnapshot(f, account.id);
+    assert.ok(first, "creating the account fetches its usage");
+    assert.equal(first.snapshot.extraRateWindows[0].id, "agy-gemini-5h");
     assert.deepEqual(f.agyRuns, [account.id]);
+    await f.load("server/usage/fetcher.ts").fetchAllConfigured();
+    assert.deepEqual(f.agyRuns, [account.id, account.id]);
     assert.equal(f.calls.length, 0);
-    assert.equal(f.store.listSnapshots().find((row) => row.provider === account.id).snapshot.extraRateWindows[0].id, "agy-gemini-5h");
   } finally { await new Promise((resolve) => setImmediate(resolve)); f.close(); }
+});
+
+test("the enable action restores a fieldless account's credentials row", async () => {
+  const f = fixture();
+  try {
+    const { account } = await (await f.load("app/api/accounts/route.ts").POST(request("POST", { provider: "agy", alias: "Antigravity" }))).json();
+    assert.ok(await waitForSnapshot(f, account.id));
+    const credentials = f.load("app/api/credentials/route.ts");
+    assert.equal((await credentials.DELETE(new Request(`http://localhost/api/credentials?accountId=${account.id}`))).status, 200);
+    assert.equal(f.store.getCredential(account.id), null);
+    const res = await credentials.POST(request("POST", { accountId: account.id, mode: "cli", fields: {}, action: "replace" }, "credentials"));
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).result.error, null);
+    assert.equal(f.store.getCredential(account.id).mode, "cli");
+  } finally { f.close(); }
 });
 
 test("credentials, target refresh, polling, dashboard and history stay isolated for the same provider", async () => {
