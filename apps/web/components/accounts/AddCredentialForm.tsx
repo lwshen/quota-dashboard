@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { parseGrokAuthFile, type GrokAuthImport } from "@quota/core/grok-auth";
 import { credentialStatus, type CredentialFieldMeta, type CredentialMeta, type ProviderMeta } from "@/shared/provider-management";
+import { agyLoginCommand } from "@/shared/agy";
 import { CredentialJsonImport } from "@/components/accounts/CredentialJsonImport";
 
 export function AddCredentialForm({ provider, accountId, credential, onBusyChange, onSaved }: {
@@ -26,6 +27,7 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
   const mainFields = provider.credentialFields.filter((f) => f.required || f.key === "accountId");
   const extraFields = provider.credentialFields.filter((f) => !mainFields.includes(f));
   const status = credentialStatus(credential);
+  const hasFields = provider.credentialFields.length > 0;
 
   useEffect(() => {
     if (Object.keys(errors).length) form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
@@ -188,7 +190,12 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
           <option value="">请选择账户</option>{accounts.map((account) => <option key={account.scope} value={account.scope}>{account.label}</option>)}
         </select></>}
       </section>}
-      <section className="credential-fields-section" aria-labelledby="credential-fields-title"><div className="credential-section-heading"><h3 id="credential-fields-title">账户凭据</h3><p className="management-help">凭据在服务端加密存储，保存后不会返回前端。</p>{credential && <p className="management-help">重新保存会覆盖现有凭据并清除历史用量。请填写完整凭据，可选项留空会清除旧值。</p>}</div>{mainFields.map(renderField)}</section>
+      {provider.provider === "agy" && <section className="credential-import">
+        <h3 className="flabel">在服务器上登录 agy</h3>
+        <p className="fhelp">此账号通过服务器上的 agy CLI 查询额度，不需要在这里填写凭据。首次使用或提示登录失效时，在服务器终端运行下面的命令，按提示在浏览器登录 Google 账号并粘贴授权码，然后点击『重新获取用量』。</p>
+        <p className="fhelp"><code>{agyLoginCommand(accountId ?? provider.provider)}</code></p>
+      </section>}
+      {hasFields && <section className="credential-fields-section" aria-labelledby="credential-fields-title"><div className="credential-section-heading"><h3 id="credential-fields-title">账户凭据</h3><p className="management-help">凭据在服务端加密存储，保存后不会返回前端。</p>{credential && <p className="management-help">重新保存会覆盖现有凭据并清除历史用量。请填写完整凭据，可选项留空会清除旧值。</p>}</div>{mainFields.map(renderField)}</section>}
       {extraFields.length > 0 && <details className="credential-advanced" open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
         <summary><span>可选设置<span className="credential-advanced-hint">{extraFields.some((field) => field.key === "refreshToken") ? "自动续期与其他选项" : extraFields.map((field) => field.label.split("（")[0]).join("、")}</span></span><span className="credential-advanced-count">{extraFields.length} 项</span></summary>
         {extraFields.map(renderField)}
@@ -197,7 +204,7 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
       <div className="credential-footer">
         <div className="credential-footer-actions">
         {credential && <button type="button" className="btn-ghost" disabled={busy} onClick={() => fetchUsage(!provider.enabled)}>{provider.enabled ? "重新获取用量" : "启用并获取用量"}</button>}
-        <button type="submit" className="btn-primary" disabled={busy || (accounts.length > 1 && !scope)}>{busy ? "处理中…" : provider.enabled ? "保存并获取用量" : "保存凭据"}</button>
+        {hasFields && <button type="submit" className="btn-primary" disabled={busy || (accounts.length > 1 && !scope)}>{busy ? "处理中…" : provider.enabled ? "保存并获取用量" : "保存凭据"}</button>}
         </div>
       </div>
     </form>
