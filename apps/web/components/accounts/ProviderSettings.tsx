@@ -7,14 +7,14 @@ import { credentialStatus, type AccountMeta, type CredentialMeta, type ProviderM
 import { AddCredentialForm } from "@/components/accounts/AddCredentialForm";
 import { AccountProfileForm } from "@/components/accounts/AccountProfileForm";
 
-export function ProviderSettings({ initialProvider, onClose, onChanged }: {
-  initialProvider?: string; onClose: () => void; onChanged: () => Promise<void>;
+export function ProviderSettings({ initialProvider, initialCreating = false, onClose, onChanged }: {
+  initialProvider?: string; initialCreating?: boolean; onClose: () => void; onChanged: () => Promise<void>;
 }) {
   const [providers, setProviders] = useState<ProviderMeta[]>([]);
   const [accounts, setAccounts] = useState<AccountMeta[]>([]);
   const [credentials, setCredentials] = useState<CredentialMeta[]>([]);
   const [selected, setSelected] = useState<string | null>(initialProvider ?? null);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(initialCreating);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

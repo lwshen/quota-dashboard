@@ -1,25 +1,31 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { Header } from "@/components/layout/Header";
 import { LoginModal } from "@/components/auth/LoginModal";
 import { ProviderCard, type ProviderView } from "@/components/dashboard/ProviderCard";
+import { SummaryStrip } from "@/components/dashboard/SummaryStrip";
+import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ProviderSettings } from "@/components/accounts/ProviderSettings";
+import { useI18n } from "@/client/i18n";
+import { deriveCardState } from "@/shared/card-state";
+import type { BadgeTone } from "@/shared/format";
 
 const UsageHistoryDialog = dynamic(() => import("@/components/dashboard/UsageHistoryDialog").then((module) => module.UsageHistoryDialog));
 
 export default function Home() {
+  const { t } = useI18n();
   const [views, setViews] = useState<ProviderView[]>([]);
   const [usageLoaded, setUsageLoaded] = useState(false);
   const [authed, setAuthed] = useState(false);
   const [now, setNow] = useState(0);
 
   const [showLogin, setShowLogin] = useState(false);
-  const [showProviderSettings, setShowProviderSettings] = useState(false);
-  const [managedProvider, setManagedProvider] = useState<string | undefined>();
+  const [management, setManagement] = useState<{ provider?: string; creating?: boolean } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [historyProvider, setHistoryProvider] = useState<string | null>(null);
+  const [group, setGroup] = useState<string | null>(null);
 
   const loadUsage = useCallback(async () => {
     try {
@@ -66,17 +72,12 @@ export default function Home() {
     }
   }, [loadUsage]);
 
-  function openManagement(provider?: string) {
-    setManagedProvider(provider);
-    setShowProviderSettings(true);
-  }
-
   async function logout() {
     try {
       await fetch("/api/logout", { method: "POST" });
     } finally {
       setAuthed(false);
-      setShowProviderSettings(false);
+      setManagement(null);
       setHistoryProvider(null);
       // Re-fetch so account identity (balance / email) drops from the public view.
       loadUsage();
@@ -88,10 +89,20 @@ export default function Home() {
     await Promise.all([loadSession(), loadUsage()]);
   }
 
+  // Named groups keep their first-seen order; the ungrouped bucket always comes last.
+  const groups = useMemo(() => [...new Set(views.map((view) => view.groupName ?? ""))]
+    .sort((a, b) => Number(a === "") - Number(b === ""))
+    .map((name) => ({ name, views: views.filter((view) => (view.groupName ?? "") === name) })), [views]);
+  // Drop a stale filter when its group disappears (account deleted or regrouped).
+  const activeGroup = group !== null && groups.some((item) => item.name === group) ? group : null;
+  const tones = useMemo(() => {
+    const counts: Record<BadgeTone, number> = { good: 0, warn: 0, danger: 0, muted: 0 };
+    for (const view of views) counts[deriveCardState(view, authed).badge.tone]++;
+    return counts;
+  }, [views, authed]);
+
   const selectedHistoryProvider = views.find((view) => view.accountId === historyProvider);
-  const groupedViews = [...new Set(views.map((view) => view.groupName ?? ""))].map((group) => ({
-    name: group, views: views.filter((view) => (view.groupName ?? "") === group),
-  }));
+  const shownGroups = activeGroup === null ? groups : groups.filter((item) => item.name === activeGroup);
 
   return (
     <div className="app">
@@ -102,31 +113,56 @@ export default function Home() {
           refreshing={refreshing}
           onOpenLogin={() => setShowLogin(true)}
           onRefresh={refreshNow}
-          onManageProviders={() => openManagement()}
+          onManageProviders={() => setManagement({})}
           onLogout={logout}
         />
 
-        {usageLoaded && views.length === 0 && (
-          <div className="qcard">
-            <div className="emptystate">暂无显示的账号{authed ? "，可在「账号管理」中添加或启用。" : "。"}</div>
-            {authed && <button type="button" className="management-action account-empty-action" onClick={() => openManagement()}>添加账号</button>}
+        {usageLoaded && !authed && views.length > 0 && (
+          <div className="guest-banner">
+            <span className="guest-dot" aria-hidden="true" />
+            <span>{t("guest.banner")}</span>
+            <button type="button" className="linkbtn accent mono" onClick={() => setShowLogin(true)}>{t("guest.unlock")}</button>
           </div>
         )}
-        {groupedViews.map((group) => <section className="account-group" key={group.name} aria-label={group.name || "未分组"}>
-          <h2 className="account-group-title">{group.name || "未分组"}<span>{group.views.length} 个账号</span></h2>
-          <div className="qgrid">
-          {group.views.map((v) => (
-            <ProviderCard
-              key={v.accountId}
-              view={v}
-              now={now}
-              authed={authed}
-              onConfigure={authed ? openManagement : undefined}
-              onHistory={setHistoryProvider}
-            />
-          ))}
-          </div>
-        </section>)}
+
+        {usageLoaded && views.length === 0 && (
+          <EmptyState authed={authed} onAdd={() => setManagement({ creating: true })} onOpenConsole={() => setManagement({})}
+            onSignIn={() => setShowLogin(true)} />
+        )}
+
+        {views.length > 0 && (
+          <>
+            <SummaryStrip total={views.length} tones={tones} selected={activeGroup} onSelect={setGroup}
+              groups={groups.map((item) => ({ name: item.name, count: item.views.length }))} />
+            <section className="matrix" aria-label={t("matrix.label")}>
+              <div className="matrix-head mono" aria-hidden="true">
+                <span>{t("matrix.colAccount")}</span>
+                <span>{t("matrix.colStatus")}</span>
+                <span>{t("matrix.colMeters")}</span>
+                <span>{t("matrix.colUpdated")}</span>
+              </div>
+              {shownGroups.map((item) => (
+                <section className="matrix-group" key={item.name} aria-label={item.name || t("kpi.ungrouped")}>
+                  <h2 className="group-head mono">
+                    <span>GROUP :: {item.name || t("kpi.ungrouped")} [{item.views.length}]</span>
+                    <span className="group-legend">{t("matrix.thresholds")}</span>
+                  </h2>
+                  {item.views.map((v) => (
+                    <ProviderCard
+                      key={v.accountId}
+                      view={v}
+                      now={now}
+                      authed={authed}
+                      onConfigure={authed ? (provider) => setManagement({ provider }) : undefined}
+                      onHistory={setHistoryProvider}
+                      onSignIn={() => setShowLogin(true)}
+                    />
+                  ))}
+                </section>
+              ))}
+            </section>
+          </>
+        )}
       </div>
 
       {showLogin && <LoginModal onClose={() => setShowLogin(false)} onSuccess={onLoginSuccess} />}
@@ -137,8 +173,9 @@ export default function Home() {
           authed={authed} onClose={() => setHistoryProvider(null)} />
       )}
 
-      {authed && showProviderSettings && (
-        <ProviderSettings initialProvider={managedProvider} onClose={() => setShowProviderSettings(false)} onChanged={loadUsage} />
+      {authed && management && (
+        <ProviderSettings initialProvider={management.provider} initialCreating={management.creating}
+          onClose={() => setManagement(null)} onChanged={loadUsage} />
       )}
     </div>
   );

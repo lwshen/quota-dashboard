@@ -1,39 +1,54 @@
 // Pure UI formatting helpers shared by the dashboard client components.
 // No server-only imports here — this module is bundled into the browser.
+// Server callers (notifications, usage history) use the default Chinese output, so every
+// `lang` parameter defaults to "zh" and translation happens at display time only.
 import type { ProviderCostSnapshot } from "@quota/core";
+import type { Lang } from "@/shared/i18n";
 
-export function formatCost(cost: ProviderCostSnapshot): string {
+export function formatCost(cost: ProviderCostSnapshot, lang: Lang = "zh"): string {
   const unit = cost.currencyCode ? ` ${cost.currencyCode}` : "";
   const balance = cost.balance != null ? `${cost.balance.toFixed(2)}${unit}` : null;
   const cap = cost.limit > 0 ? `${cost.used.toFixed(2)} / ${cost.limit.toFixed(2)}${unit}` : null;
   // Older stored snapshots used limit for the balance; preserve their display until the next poll.
   if (balance == null && cost.used === 0 && /balance/i.test(cost.period ?? "")) return `${cost.limit.toFixed(2)}${unit}`;
-  if (cap) return balance != null ? `${cap} · 余额 ${balance}` : cap;
+  if (cap) return balance != null ? `${cap} · ${lang === "zh" ? "余额" : "BAL"} ${balance}` : cap;
   if (balance != null) return balance;
   return cost.used > 0 ? `${cost.used.toFixed(2)} / ∞${unit}` : `∞${unit}`;
 }
 
 export type BadgeTone = "good" | "warn" | "danger" | "muted";
+export type BadgeKey = "ok" | "warn" | "high" | "full" | "limited" | "unknown" | "empty" | "hidden" | "unconfigured";
 
 export interface Badge {
-  label: string;
+  key: BadgeKey;
   tone: BadgeTone;
-  icon: string;
 }
 
-/** Wall-clock string for the live header clock. `now` of 0 means "not mounted yet". */
+/** 24-hour wall-clock string for the live header clock. `now` of 0 means "not mounted yet". */
 export function formatClock(now: number): string {
   if (!now) return "--:--:--";
-  return new Date(now).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" });
+  return new Date(now).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 }
 
-/** Countdown to `resetsAt` as `Nd HH:MM:SS`, matching the design's mono timer. */
-export function formatCountdown(resetsAt: string | null | undefined, now: number, showSeconds = true): string {
-  if (!resetsAt || !now) return "—";
+/** Time-of-day of a fetch, `HH:MM:SS`. */
+export function formatTimeOfDay(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+}
+
+/**
+ * Countdown to `resetsAt` in the matrix's mono format: `HH:MM:SS` under a day,
+ * `3天 02:55` / `3D 02:55` beyond. Returns null when there is nothing to show
+ * and "soon" once the reset time has passed.
+ */
+export function formatReset(resetsAt: string | null | undefined, now: number, lang: Lang = "zh"): { text: string; soon: boolean; days: boolean } | null {
+  if (!resetsAt || !now) return null;
   const target = new Date(resetsAt).getTime();
-  if (Number.isNaN(target)) return "—";
+  if (Number.isNaN(target)) return null;
   let s = Math.floor((target - now) / 1000);
-  if (s <= 0) return "即将重置";
+  if (s <= 0) return { text: "", soon: true, days: false };
   const d = Math.floor(s / 86400);
   s -= d * 86400;
   const h = Math.floor(s / 3600);
@@ -41,15 +56,28 @@ export function formatCountdown(resetsAt: string | null | undefined, now: number
   const m = Math.floor(s / 60);
   s -= m * 60;
   const p = (n: number) => String(n).padStart(2, "0");
-  if (d > 0) return showSeconds ? `${d}天 ${p(h)}:${p(m)}:${p(s)}` : `${d}天 ${p(h)}:${p(m)}`;
-  return showSeconds ? `${p(h)}:${p(m)}:${p(s)}` : `${p(h)}:${p(m)}`;
+  if (d > 0) return { text: `${d}${lang === "zh" ? "天" : "D"} ${p(h)}:${p(m)}`, soon: false, days: true };
+  return { text: `${p(h)}:${p(m)}:${p(s)}`, soon: false, days: false };
 }
 
-/** Meter fill color by used percent, mirroring the badge thresholds. */
-export function barColor(usedPercent: number): string {
-  if (usedPercent >= 90) return "var(--danger)";
-  if (usedPercent >= 70) return "var(--warn)";
-  return "var(--good)";
+/** Meter tone by used percent, mirroring the badge thresholds (70% warn, 90% high). */
+export function usageTone(usedPercent: number): "good" | "warn" | "danger" {
+  if (usedPercent >= 90) return "danger";
+  if (usedPercent >= 70) return "warn";
+  return "good";
+}
+
+export const LED_SEGMENTS = 20;
+
+/**
+ * Lit segments of the 20-segment LED meter (5% each). Any non-zero usage lights at least
+ * one segment and anything short of 100% leaves at least one dark, so the meter never
+ * reads as empty or full when it is not.
+ */
+export function litSegments(usedPercent: number): number {
+  if (!Number.isFinite(usedPercent) || usedPercent <= 0) return 0;
+  if (usedPercent >= 100) return LED_SEGMENTS;
+  return Math.min(LED_SEGMENTS - 1, Math.max(1, Math.round(usedPercent / (100 / LED_SEGMENTS))));
 }
 
 /** Split a descriptor label like "Kimi (Code API)" into name + parenthetical tag. */
@@ -64,32 +92,55 @@ export function laneMeta(
   provider: string,
   lane: "primary" | "secondary" | "tertiary",
   windowMinutes?: number | null,
+  lang: Lang = "zh",
 ): { title: string; sub: string | null } {
-  if (lane === "tertiary") return { title: "模型窗口", sub: null };
-  if (provider === "claude") {
-    return lane === "primary" ? { title: "5小时窗口", sub: "5h" } : { title: "7天窗口", sub: "7d" };
-  }
+  const zh = lang === "zh";
+  if (lane === "tertiary") return { title: zh ? "模型窗口" : "Model window", sub: null };
+  const fiveHour = { title: zh ? "5小时窗口" : "5h window", sub: zh ? "5h" : null };
+  const sevenDay = { title: zh ? "7天窗口" : "7d window", sub: zh ? "7d" : null };
+  const generic = lane === "primary"
+    ? { title: zh ? "主窗口" : "Primary window", sub: null }
+    : { title: zh ? "次窗口" : "Secondary window", sub: null };
+  if (provider === "claude") return lane === "primary" ? fiveHour : sevenDay;
   if (provider === "codex" || provider === "codex2") {
     // Codex may return only one window. Label it from its actual duration rather
     // than assuming that the first response field is always the 5-hour limit.
-    if (windowMinutes != null && windowMinutes >= 10080) return { title: "7天窗口", sub: "7d" };
-    if (windowMinutes != null && windowMinutes <= 300) return { title: "5小时窗口", sub: "5h" };
-    return lane === "primary" ? { title: "主窗口", sub: null } : { title: "次窗口", sub: null };
+    if (windowMinutes != null && windowMinutes >= 10080) return sevenDay;
+    if (windowMinutes != null && windowMinutes <= 300) return fiveHour;
+    return generic;
   }
   if (provider === "kimi") {
-    if (lane === "primary") return { title: "周用量", sub: "Weekly" };
+    if (lane === "primary") return { title: zh ? "周用量" : "Weekly usage", sub: zh ? "Weekly" : null };
     const duration = windowMinutes != null && windowMinutes > 0
-      ? windowMinutes % 60 === 0 ? `${windowMinutes / 60}小时` : `${windowMinutes}分钟` : "";
-    return { title: `${duration}速率`, sub: "Rate" };
+      ? windowMinutes % 60 === 0
+        ? zh ? `${windowMinutes / 60}小时` : `${windowMinutes / 60}h`
+        : zh ? `${windowMinutes}分钟` : `${windowMinutes}m`
+      : "";
+    return zh ? { title: `${duration}速率`, sub: "Rate" } : { title: duration ? `${duration} rate limit` : "Rate limit", sub: null };
   }
   if (provider === "grok") {
-    if (windowMinutes === 10080) return { title: "周用量", sub: "Weekly" };
+    if (windowMinutes === 10080) return { title: zh ? "周用量" : "Weekly usage", sub: zh ? "Weekly" : null };
     if (windowMinutes != null && windowMinutes >= 28 * 1440 && windowMinutes <= 31 * 1440) {
-      return { title: "月用量", sub: "Monthly" };
+      return { title: zh ? "月用量" : "Monthly usage", sub: zh ? "Monthly" : null };
     }
-    return { title: "额度用量", sub: "Credits" };
+    return { title: zh ? "额度用量" : "Credits usage", sub: zh ? "Credits" : null };
   }
-  return lane === "primary" ? { title: "主窗口", sub: null } : { title: "次窗口", sub: null };
+  return generic;
+}
+
+// Chinese fragments produced by provider adapters and by server-side laneMeta (history series,
+// agy/kimi extra windows). They stay Chinese in storage; English is applied at display time.
+const TITLE_FRAGMENTS_EN: [RegExp, string][] = [
+  [/5小时窗口/g, "5h window"], [/7天窗口/g, "7d window"], [/主窗口/g, "Primary window"], [/次窗口/g, "Secondary window"],
+  [/模型窗口/g, "Model window"], [/周用量/g, "Weekly usage"], [/月用量/g, "Monthly usage"], [/月总用量/g, "Monthly total"],
+  [/额度用量/g, "Credits usage"], [/(\d+)小时速率/g, "$1h rate limit"], [/(\d+)分钟速率/g, "$1m rate limit"], [/速率/g, "Rate limit"],
+  [/5小时/g, "5h"], [/每周/g, "Weekly"], [/订阅/g, "plan"], [/中转余额/g, "Gateway balance"], [/周期已用/g, "Period used"], [/余额/g, "Balance"], [/额度/g, "Credits"],
+];
+
+/** Display-time English for window / series titles that adapters emit in Chinese. */
+export function localizeTitle(title: string, lang: Lang): string {
+  if (lang === "zh") return title;
+  return TITLE_FRAGMENTS_EN.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), title);
 }
 
 /** Extract a `used/limit` fraction from a reset description (e.g. "Rate: 100/100 per 5h" → "100/100"). */
@@ -99,14 +150,14 @@ export function extractFraction(desc: string | null | undefined): string | null 
   return m ? m[0].replace(/\s+/g, "") : null;
 }
 
-const VALUE_LABELS: Record<string, string> = {
-  Balance: "余额 · Balance",
-  Credits: "额度 · Credits",
-  Plan: "套餐 · Plan",
+const VALUE_LABELS: Record<string, { zh: string; en: string }> = {
+  Balance: { zh: "余额", en: "Balance" },
+  Credits: { zh: "额度", en: "Credits" },
+  Plan: { zh: "套餐", en: "Plan" },
 };
 
 /** Parse a freeform identity string like "Balance: $128.40 · $5 in deficit" into a value block. */
-export function parseValueBlock(text: string): { label: string; value: string; sub: string | null } {
+export function parseValueBlock(text: string, lang: Lang = "zh"): { label: string; value: string; sub: string | null } {
   const segments = text.split(" · ");
   const first = segments[0] ?? text;
   const m = first.match(/^([^:]+):\s*(.*)$/);
@@ -114,7 +165,8 @@ export function parseValueBlock(text: string): { label: string; value: string; s
   const valuePart = m ? (m[2] ?? "").trim() : "";
   const value = valuePart || first;
   const sub = segments.slice(1).join(" · ") || null;
-  const label = (labelRaw && VALUE_LABELS[labelRaw]) || labelRaw || "状态 · Status";
+  const known = labelRaw ? VALUE_LABELS[labelRaw] : undefined;
+  const label = known?.[lang] ?? labelRaw ?? (lang === "zh" ? "状态" : "Status");
   return { label, value, sub };
 }
 
@@ -130,19 +182,19 @@ export function computeBadge(opts: {
   snapshotPresent: boolean;
   authed: boolean;
 }): Badge {
-  if (opts.errorState) return { label: "LIMITED", tone: "danger", icon: "⚠" };
+  if (opts.errorState) return { key: "limited", tone: "danger" };
   const p = opts.maxUsedPercent;
   if (p != null) {
-    if (p >= 100) return { label: "FULL", tone: "danger", icon: "●" };
-    if (p >= 90) return { label: "HIGH", tone: "danger", icon: "●" };
-    if (p >= 70) return { label: "WARN", tone: "warn", icon: "●" };
-    return { label: "OK", tone: "good", icon: "●" };
+    if (p >= 100) return { key: "full", tone: "danger" };
+    if (p >= 90) return { key: "high", tone: "danger" };
+    if (p >= 70) return { key: "warn", tone: "warn" };
+    return { key: "ok", tone: "good" };
   }
   // Windows exist but none has trustworthy usage — don't imply a reassuring "OK".
-  if (opts.hasWindows) return { label: "未知", tone: "muted", icon: "○" };
-  if (opts.hasValueData) return { label: "OK", tone: "good", icon: "●" };
+  if (opts.hasWindows) return { key: "unknown", tone: "muted" };
+  if (opts.hasValueData) return { key: "ok", tone: "good" };
   // Snapshot exists but carries no usage the current viewer can see (identity/cost are
   // admin-only, so anonymous viewers get an empty snapshot for balance providers).
-  if (opts.snapshotPresent) return { label: opts.authed ? "空" : "隐藏", tone: "muted", icon: "○" };
-  return { label: "未配置", tone: "muted", icon: "○" };
+  if (opts.snapshotPresent) return { key: opts.authed ? "empty" : "hidden", tone: "muted" };
+  return { key: "unconfigured", tone: "muted" };
 }
