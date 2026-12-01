@@ -1,9 +1,16 @@
 import { NextResponse } from "next/server";
 import { getDescriptor, isProvider } from "@quota/core";
 import { createAccount, deleteAccount, getAccount, listAccounts, saveCredential, updateAccount } from "@/server/storage";
+import { agyRunnerConfigFromEnv, removeAgyHome } from "@/server/usage/agy-runner";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+// The DB rows are already gone; a leftover directory must not turn the deletion into an error.
+async function removeAgyHomeQuietly(accountId: string) {
+  try { await removeAgyHome(agyRunnerConfigFromEnv().homeRoot, accountId); }
+  catch { console.warn(`Failed to remove agy home for account ${accountId}`); }
+}
 
 function validName(value: unknown, required = false): value is string {
   return typeof value === "string" && value.trim().length <= 80 && (!required || value.trim().length > 0)
@@ -43,7 +50,9 @@ export async function PATCH(req: Request) {
 
 export async function DELETE(req: Request) {
   const id = new URL(req.url).searchParams.get("accountId");
-  if (!id || !getAccount(id)) return NextResponse.json({ error: "账号不存在" }, { status: 404 });
+  const account = id ? getAccount(id) : null;
+  if (!id || !account) return NextResponse.json({ error: "账号不存在" }, { status: 404 });
   deleteAccount(id);
+  if (account.provider === "agy") await removeAgyHomeQuietly(id);
   return NextResponse.json({ ok: true });
 }

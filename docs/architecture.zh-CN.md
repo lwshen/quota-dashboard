@@ -27,6 +27,7 @@ apps/web/
 │   │   ├── cleanup.ts         # 清除快照、历史和提醒的共用操作
 │   │   └── index.ts           # 存储层公开接口
 │   ├── usage/                 # 采集编排、请求合并与后台轮询
+│   │   └── agy-runner.ts      # agy CLI 执行器：每账号独立 HOME（`<AGY_HOME_DIR>/<accountId>`，内含明文 OAuth token，账号或凭据删除时一并清理）
 │   └── notify/                # 提醒规则、消息构建、通知渠道
 └── tests/
     ├── helpers/load-web.cjs   # 隔离模块缓存、TS/TSX 编译与依赖替换
@@ -74,15 +75,16 @@ flowchart TD
 
 ## 修改功能时从哪里开始
 
-| 需求                 | 优先修改的位置                                                                       | 验证重点                                   |
-| -------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------ |
-| 新增服务商           | `core/src/providers/`、`registry.ts`、`model.ts`                                     | Core 协议测试、未知额度与续期失败          |
-| 账号别名、分组、启停 | `components/accounts/`、`api/accounts/`、`storage/accounts.ts`                       | 多账号隔离、停用后停止采集                 |
-| 凭据表单或 JSON 导入 | `components/accounts/`、`shared/credential-import.ts`、`server/credentials/input.ts` | 字段校验、不泄露凭据、替换清理旧数据       |
-| 自动刷新、重试或轮询 | `server/usage/`、`core/src/usage-fetcher.ts`                                         | 同账号请求合并、轮换后保存、停用和删除竞态 |
-| 历史曲线             | `shared/usage-history.ts`、`storage/snapshots.ts`、`components/dashboard/`           | 缺失值断线、采样压缩、访客账单过滤         |
-| 通知规则或渠道       | `server/notify/`                                                                     | 冷却持久化、恢复消息、每账号独立状态       |
-| 数据库结构           | `server/storage/db.ts` 与对应存储模块                                                | 旧数据升级、迁移幂等性、重启后状态保持     |
+| 需求                 | 优先修改的位置                                                                       | 验证重点                                    |
+| -------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------- |
+| 新增服务商           | `core/src/providers/`、`registry.ts`、`model.ts`                                     | Core 协议测试、未知额度与续期失败           |
+| 账号别名、分组、启停 | `components/accounts/`、`api/accounts/`、`storage/accounts.ts`                       | 多账号隔离、停用后停止采集                  |
+| 凭据表单或 JSON 导入 | `components/accounts/`、`shared/credential-import.ts`、`server/credentials/input.ts` | 字段校验、不泄露凭据、替换清理旧数据        |
+| 自动刷新、重试或轮询 | `server/usage/`、`core/src/usage-fetcher.ts`                                         | 同账号请求合并、轮换后保存、停用和删除竞态  |
+| 历史曲线             | `shared/usage-history.ts`、`storage/snapshots.ts`、`components/dashboard/`           | 缺失值断线、采样压缩、访客账单过滤          |
+| agy 登录目录或执行器 | `server/usage/agy-runner.ts`、`api/accounts/`、`api/credentials/`                    | 每账号 HOME 隔离、删除账号后清理 token 目录 |
+| 通知规则或渠道       | `server/notify/`                                                                     | 冷却持久化、恢复消息、每账号独立状态        |
+| 数据库结构           | `server/storage/db.ts` 与对应存储模块                                                | 旧数据升级、迁移幂等性、重启后状态保持      |
 
 ## 本轮清理范围
 

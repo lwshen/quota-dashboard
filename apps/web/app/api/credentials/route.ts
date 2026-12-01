@@ -7,9 +7,16 @@ import { fetchAndStore } from "@/server/usage/fetcher";
 import { assertSafeBaseUrl } from "@/server/security/ssrf";
 import { normalizeGrokCredentials } from "@quota/core/grok-auth";
 import { resetHealthAlertState } from "@/server/notify/alerts";
+import { agyRunnerConfigFromEnv, removeAgyHome } from "@/server/usage/agy-runner";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+// The DB rows are already gone; a leftover directory must not turn the deletion into an error.
+async function removeAgyHomeQuietly(accountId: string) {
+  try { await removeAgyHome(agyRunnerConfigFromEnv().homeRoot, accountId); }
+  catch { console.warn(`Failed to remove agy home for account ${accountId}`); }
+}
 
 // Never return any secret.
 export async function GET() {
@@ -110,7 +117,9 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   const params = new URL(req.url).searchParams;
   const accountId = params.get("accountId") ?? params.get("provider") ?? "";
-  if (!getAccount(accountId)) return NextResponse.json({ error: "账号不存在" }, { status: 404 });
+  const account = getAccount(accountId);
+  if (!account) return NextResponse.json({ error: "账号不存在" }, { status: 404 });
   deleteCredential(accountId);
+  if (account.provider === "agy") await removeAgyHomeQuietly(accountId);
   return NextResponse.json({ ok: true });
 }

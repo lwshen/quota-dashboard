@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { mkdtempSync, rmSync } = require("node:fs");
-const { join } = require("node:path");
+const { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = require("node:fs");
+const { dirname, join } = require("node:path");
 const { tmpdir } = require("node:os");
 const { createWebLoader, webRequire } = require("./helpers/load-web.cjs");
 const core = require(join(process.env.QUOTA_TEST_BUILD_DIR, "index.js"));
@@ -30,6 +30,7 @@ function fixture() {
     if (name === "@/server/security/ssrf") return { assertSafeBaseUrl: (...args) => safetyCheck(...args) };
     if (name === "@/server/usage/agy-runner") return {
       agyRunnerConfigFromEnv: () => ({ binary: "agy", homeRoot: join(directory, "agy") }),
+      removeAgyHome: (...args) => load("server/usage/agy-runner.ts").removeAgyHome(...args),
       createAgyRunner: () => (accountId) => ({ async agyUsage() {
         agyRuns.push(accountId);
         return { stdout: agyReport, timedOut: false, authRequired: false, accountEmail: "user@example.com" };
@@ -142,6 +143,30 @@ test("account API adds unrestricted provider instances, validates metadata, and 
     assert.equal(f.store.getCredential(personal.id).credentials.bearerToken, "personal-secret");
     assert.equal(f.store.historyFor(personal.id).length, 1);
     assert.equal(core.listDescriptors().filter((item) => item.provider.startsWith("codex")).length, 1);
+  } finally { f.close(); }
+});
+
+test("deleting an agy account removes its agy home but keeps other homes", async () => {
+  const f = fixture();
+  try {
+    const accounts = f.load("app/api/accounts/route.ts");
+    const credentials = f.load("app/api/credentials/route.ts");
+    const root = join(dirname(f.env.dbPath), "agy");
+    const create = async (provider) => (await (await accounts.POST(request("POST", { provider, alias: provider }))).json()).account;
+    const [first, second] = [await create("agy"), await create("agy")];
+    const codex = await create("codex");
+    const home = (id) => join(root, id);
+    for (const id of [first.id, second.id, codex.id]) {
+      mkdirSync(join(home(id), ".gemini"), { recursive: true });
+      writeFileSync(join(home(id), ".gemini", "token"), "secret");
+    }
+    assert.equal((await accounts.DELETE(new Request(`http://localhost/api/accounts?accountId=${first.id}`))).status, 200);
+    assert.equal(existsSync(home(first.id)), false);
+    assert.equal(existsSync(home(second.id)), true);
+    assert.equal((await credentials.DELETE(new Request(`http://localhost/api/credentials?accountId=${second.id}`))).status, 200);
+    assert.equal(existsSync(home(second.id)), false);
+    assert.equal((await accounts.DELETE(new Request(`http://localhost/api/accounts?accountId=${codex.id}`))).status, 200);
+    assert.equal(existsSync(home(codex.id)), true, "non-agy deletion must not touch agy homes");
   } finally { f.close(); }
 });
 
