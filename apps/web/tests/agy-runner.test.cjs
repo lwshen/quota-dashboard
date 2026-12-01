@@ -1,6 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = require("node:fs");
+const { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } = require("node:fs");
+const { spawnSync } = require("node:child_process");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { createWebLoader } = require("./helpers/load-web.cjs");
@@ -175,4 +176,21 @@ test("cleans up its private directory", async () => {
     assert.equal((await f.run("acct-2", { timeoutMs: 500 })).timedOut, true);
     assert.deepEqual(privateDirs().filter((name) => !before.has(name)), []);
   } finally { f.close(); }
+});
+
+test("login script and runner agree on the account home", () => {
+  const { runner, root, close } = fixture();
+  try {
+    const script = join(__dirname, "../../../scripts/agy-login.mjs");
+    const env = { ...process.env, AGY_HOME_DIR: root, AGY_CLI_PATH: FAKE_AGY };
+    const ok = spawnSync(process.execPath, [script, "acct-1"], { env, encoding: "utf8" });
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.match(ok.stdout, new RegExp(`^HOME=${runner.agyHomeFor(root, "acct-1").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"));
+    assert.ok(statSync(runner.agyHomeFor(root, "acct-1")).isDirectory());
+    const bad = spawnSync(process.execPath, [script, "../x"], { env, encoding: "utf8" });
+    assert.notEqual(bad.status, 0);
+    assert.equal(readdirSync(root).includes("x"), false);
+  } finally {
+    close();
+  }
 });
