@@ -7,16 +7,23 @@ import { clearUsageData } from "./cleanup";
 
 export type Account = AccountMeta;
 
+type AccountRow = Omit<Account, "provider" | "enabled"> & { provider: string; enabled: number };
+
+function rowToAccount(row: AccountRow): Account | null {
+  if (!isProvider(row.provider)) return null;
+  return { ...row, provider: row.provider, enabled: !!row.enabled };
+}
+
 export function listAccounts(): Account[] {
   const rows = db().prepare(`SELECT id, provider, alias, group_name AS groupName, enabled, created_at AS createdAt
-    FROM accounts ORDER BY group_name COLLATE NOCASE, created_at, id`).all() as (Omit<Account, "enabled"> & { enabled: number })[];
-  return rows.map((row) => ({ ...row, enabled: !!row.enabled }));
+    FROM accounts ORDER BY group_name COLLATE NOCASE, created_at, id`).all() as AccountRow[];
+  return rows.map(rowToAccount).filter((account) => account !== null);
 }
 
 export function getAccount(id: string): Account | null {
   const row = db().prepare(`SELECT id, provider, alias, group_name AS groupName, enabled, created_at AS createdAt FROM accounts WHERE id=?`)
-    .get(id) as (Omit<Account, "enabled"> & { enabled: number }) | undefined;
-  return row ? { ...row, enabled: !!row.enabled } : null;
+    .get(id) as AccountRow | undefined;
+  return row ? rowToAccount(row) : null;
 }
 
 export function createAccount(provider: UsageProvider, alias: string, groupName = "", now = new Date()): Account {

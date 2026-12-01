@@ -181,6 +181,43 @@ test("credentials, target refresh, polling, dashboard and history stay isolated 
   } finally { await new Promise((resolve) => setImmediate(resolve)); f.close(); }
 });
 
+test("removed providers stay in storage without appearing in APIs or being polled", async () => {
+  const f = fixture();
+  try {
+    const account = f.store.createAccount("codex", "Active account");
+    f.store.saveCredential(account.id, "oauth", { bearerToken: "personal-secret" }, stamp);
+    const retiredId = "retired-account";
+    const retiredProvider = "removed-provider";
+    const ciphertext = f.load("server/security/crypto.ts").encrypt(JSON.stringify({ bearerToken: "retired-secret" }));
+    const db = f.load("server/storage/db.ts").db();
+    db.prepare("INSERT INTO accounts (id, provider, alias, created_at) VALUES (?, ?, ?, ?)")
+      .run(retiredId, retiredProvider, "Retired account", stamp.toISOString());
+    db.prepare("INSERT INTO credentials (provider, mode, data, updated_at) VALUES (?, ?, ?, ?)")
+      .run(retiredId, "oauth", ciphertext, stamp.toISOString());
+    const snapshot = JSON.stringify(sample(50, retiredProvider));
+    db.prepare("INSERT INTO snapshots (provider, snapshot, fetched_at) VALUES (?, ?, ?)")
+      .run(retiredId, snapshot, stamp.toISOString());
+    db.prepare("INSERT INTO snapshot_history (provider, snapshot, fetched_at) VALUES (?, ?, ?)")
+      .run(retiredId, snapshot, stamp.toISOString());
+
+    const accounts = await (await f.load("app/api/accounts/route.ts").GET()).json();
+    const credentials = await (await f.load("app/api/credentials/route.ts").GET()).json();
+    const usage = await (await f.load("app/api/usage/route.ts").GET()).json();
+    assert.deepEqual(accounts.accounts.map((entry) => entry.id), [account.id]);
+    assert.deepEqual(credentials.credentials.map((entry) => entry.accountId), [account.id]);
+    assert.deepEqual(usage.providers.map((entry) => entry.accountId), [account.id]);
+    const history = f.load("app/api/history/route.ts");
+    assert.equal((await history.GET(new Request(`http://localhost/api/history?accountId=${retiredId}`))).status, 404);
+
+    await f.load("server/usage/fetcher.ts").fetchAllConfigured();
+    assert.deepEqual(f.calls.map((call) => call[1].Authorization), ["Bearer personal-secret"]);
+    assert.equal(db.prepare("SELECT provider FROM accounts WHERE id=?").get(retiredId).provider, retiredProvider);
+    assert.equal(db.prepare("SELECT data FROM credentials WHERE provider=?").get(retiredId).data, ciphertext);
+    assert.equal(db.prepare("SELECT snapshot FROM snapshots WHERE provider=?").get(retiredId).snapshot, snapshot);
+    assert.deepEqual(f.store.historyFor(retiredId).map((entry) => entry.snapshot), [JSON.parse(snapshot)]);
+  } finally { await new Promise((resolve) => setImmediate(resolve)); f.close(); }
+});
+
 test("account endpoints remain admin-only and retired account IDs cannot modify another account", async () => {
   const f = fixture();
   try {

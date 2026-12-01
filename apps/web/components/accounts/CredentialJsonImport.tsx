@@ -16,14 +16,10 @@ export function CredentialJsonImport({ provider, busy, onBusyChange, onImported 
   const textarea = useRef<HTMLTextAreaElement>(null);
   const path = provider === "claude"
     ? "~/.claude/.credentials.json"
-    : provider === "antigravity"
-      ? "~/.gemini/antigravity-cli/antigravity-oauth-token 或 OAuth 凭据 JSON"
-      : "~/.codex/auth.json";
+    : "~/.codex/auth.json";
   const placeholder = provider === "claude"
     ? '{"claudeAiOauth":{"accessToken":"…","refreshToken":"…"}}'
-    : provider === "antigravity"
-      ? '{"access_token":"…","refresh_token":"…","client_id":"…","client_secret":"…"}'
-      : '{"tokens":{"access_token":"…","refresh_token":"…","account_id":"…"}}';
+    : '{"tokens":{"access_token":"…","refresh_token":"…","account_id":"…"}}';
   const id = `${provider}-json-import`;
 
   function apply(source: string) {

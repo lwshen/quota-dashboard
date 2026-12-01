@@ -1,4 +1,5 @@
 import type { ProviderCredentials, SourceMode, UsageProvider } from "@quota/core";
+import { isProvider } from "@quota/core";
 import { decrypt, encrypt } from "@/server/security/crypto";
 import { db } from "./db";
 import { ensureLegacyAccount } from "./accounts";
@@ -27,10 +28,11 @@ const credentialSelect = `SELECT c.provider AS account_id, a.provider, a.enabled
   c.mode, c.data, c.updated_at FROM credentials c
   JOIN accounts a ON a.id=c.provider`;
 
-function rowToCredential(r: CredentialRow): StoredCredential {
+function rowToCredential(r: CredentialRow): StoredCredential | null {
+  if (!isProvider(r.provider)) return null;
   return {
     accountId: r.account_id,
-    provider: r.provider as UsageProvider,
+    provider: r.provider,
     enabled: !!r.enabled,
     mode: r.mode as SourceMode,
     credentials: JSON.parse(decrypt(r.data)) as ProviderCredentials,
@@ -68,7 +70,7 @@ export function deleteCredential(provider: string): void {
 
 export function listCredentials(): StoredCredential[] {
   const rows = db().prepare(credentialSelect).all() as CredentialRow[];
-  return rows.map(rowToCredential);
+  return rows.map(rowToCredential).filter((credential) => credential !== null);
 }
 
 export function getCredential(provider: string): StoredCredential | null {
