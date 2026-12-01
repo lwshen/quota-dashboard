@@ -200,6 +200,26 @@ docker run -p 3000:3000 \
 
 > 自托管请跑成**常驻进程**（standalone / Docker），不要用 serverless —— 后台轮询与 token 刷新依赖长生命周期进程。
 
+### Antigravity（agy CLI）
+
+`agy` provider 在服务端运行 Google 的 Antigravity CLI（`agy -p /usage`）。Docker 镜像内置固定版本的 `agy`（版本号和 SHA-512 是 `Dockerfile` 里的构建参数），路径为 `/opt/agy/bin/agy`；每个账号的登录状态保存在 `/app/apps/web/data/agy/<账号 ID>`。非 Docker 部署需要自行安装 `agy`，并设置 `AGY_CLI_PATH`（默认 `agy`）和 `AGY_HOME_DIR`（默认是数据库所在目录下的 `agy`）。
+
+先用 **Antigravity (agy CLI)** provider 新建账号，再在服务器终端登录一次（账号 ID 见账号设置）：
+
+```bash
+docker exec -it <容器名> node scripts/agy-login.mjs <账号 ID>
+```
+
+登录状态保存在数据卷里，只要挂载同一个卷，重建容器后无需重新登录。
+
+已知限制：
+
+- 登录需要服务器上的交互式终端：授权码要回填给发起登录的那个进程，且只等待 60 秒，无法在网页里完成。
+- 托管平台的网页终端尚未测试过这个流程。
+- 镜像体积增加约 265 MB。
+- 已禁用 `agy` 自动更新；升级时修改 `Dockerfile` 中的 `AGY_VERSION` 和两个 SHA-512 构建参数。
+- token 是数据卷里权限为 `0600` 的明文文件，不会用 `APP_ENC_KEY` 加密。
+
 ## 安全说明
 
 内置了一套面向公网的加固：

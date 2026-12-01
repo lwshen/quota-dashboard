@@ -207,6 +207,26 @@ docker run -p 3000:3000 \
 
 > When self-hosting, run it as a **long-lived process** (standalone / Docker); do not use serverless — background polling and token refresh depend on a long-lived process.
 
+### Antigravity (agy CLI)
+
+The `agy` provider runs Google's Antigravity CLI (`agy -p /usage`) on the server. The Docker image bakes in a pinned `agy` (version and SHA-512 are build args in the `Dockerfile`) at `/opt/agy/bin/agy`, with each account's login state kept in `/app/apps/web/data/agy/<account ID>`. For a non-Docker deployment, install `agy` yourself and set `AGY_CLI_PATH` (default `agy`) and `AGY_HOME_DIR` (default `agy` next to the database).
+
+Create an account with the **Antigravity (agy CLI)** provider, then log in once from a server terminal (the account ID is shown in the account settings):
+
+```bash
+docker exec -it <container> node scripts/agy-login.mjs <account ID>
+```
+
+The login state lives in the data volume, so it survives container rebuilds as long as the same volume is mounted.
+
+Known limitations:
+
+- Login needs an interactive terminal on the server; the authorization code must be pasted back into the process that started the login, and it only waits 60 seconds. It cannot be completed in the web UI.
+- Web terminals of hosting platforms have not been tested for this flow.
+- The image grows by about 265 MB.
+- `agy` auto-update is disabled. To upgrade, bump `AGY_VERSION` and both SHA-512 build args in the `Dockerfile`.
+- The token is a plaintext `0600` file in the data volume; it is not encrypted with `APP_ENC_KEY`.
+
 ## Security notes
 
 A set of hardening measures aimed at public deployments is built in:
