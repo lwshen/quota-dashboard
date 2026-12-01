@@ -41,6 +41,8 @@ WORKDIR /app
 COPY --from=build /app/apps/web/.next/standalone ./
 COPY --from=build /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=build /app/apps/web/public ./apps/web/public
+# agy is a Go binary and verifies TLS against the system CA bundle, which node:22-slim lacks.
+COPY --from=agy /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=agy /opt/agy/bin/agy /opt/agy/bin/agy
 COPY scripts/agy-login.mjs ./scripts/agy-login.mjs
 VOLUME ["/app/apps/web/data"]

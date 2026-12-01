@@ -204,7 +204,7 @@ docker run -p 3000:3000 \
 
 `agy` provider 在服务端运行 Google 的 Antigravity CLI（`agy -p /usage`）。Docker 镜像内置固定版本的 `agy`（版本号和 SHA-512 是 `Dockerfile` 里的构建参数），路径为 `/opt/agy/bin/agy`；每个账号的登录状态保存在 `/app/apps/web/data/agy/<账号 ID>`。非 Docker 部署需要自行安装 `agy`，并设置 `AGY_CLI_PATH`（默认 `agy`）和 `AGY_HOME_DIR`（默认是数据库所在目录下的 `agy`）。
 
-先用 **Antigravity (agy CLI)** provider 新建账号，再在服务器终端登录一次（账号 ID 见账号设置）：
+先用 **Antigravity (agy CLI)** provider 新建账号，再在服务器终端登录一次（账号 ID 暂未在界面中显示，可通过 `GET /api/accounts` 查看）：
 
 ```bash
 docker exec -it <容器名> node scripts/agy-login.mjs <账号 ID>
@@ -214,6 +214,7 @@ docker exec -it <容器名> node scripts/agy-login.mjs <账号 ID>
 
 已知限制：
 
+- Docker 构建需要 BuildKit（依赖 `TARGETARCH`）。
 - 登录需要服务器上的交互式终端：授权码要回填给发起登录的那个进程，且只等待 60 秒，无法在网页里完成。
 - 托管平台的网页终端尚未测试过这个流程。
 - 镜像体积增加约 265 MB。
