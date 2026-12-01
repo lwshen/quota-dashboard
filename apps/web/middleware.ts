@@ -24,9 +24,8 @@ function clientIp(req: NextRequest): string {
   return xff ? (xff.split(",")[0] ?? "").trim() || "unknown" : "unknown";
 }
 
-// Public read surface (no auth): the read-only dashboard view, the endpoints that
-// power it, and the auth flow. Everything else is an admin / mutating operation and
-// requires a valid session (default-deny). Rate limiting still applies to all paths.
+// The dashboard's public reads and auth flow bypass the admin-session check.
+// The device upload route verifies its own write-only credential. All paths are rate-limited.
 const PUBLIC_GET = new Set(["/", "/login", "/api/usage", "/api/history", "/api/providers", "/api/session", "/brand/quota-mark.png", "/brand/quota-dashboard-logo.png"]);
 const PUBLIC_POST = new Set(["/api/login", "/api/logout"]);
 
@@ -51,6 +50,7 @@ export async function middleware(req: NextRequest) {
   }
 
   if (isPublic(pathname, req.method)) return NextResponse.next();
+  if (pathname === "/api/local-usage/upload" && req.method === "POST") return NextResponse.next();
 
   // From here on the request targets an admin / mutating operation.
   if (ENV.authDisabled) return NextResponse.next();

@@ -49,6 +49,27 @@ export function db(): Database.Database {
       state     TEXT NOT NULL,
       PRIMARY KEY (provider, alert_key)
     );
+    CREATE TABLE IF NOT EXISTS local_usage_reports (
+      source       TEXT NOT NULL,
+      tool         TEXT NOT NULL,
+      from_minute  INTEGER NOT NULL,
+      captured_at  INTEGER NOT NULL,
+      imported_at  INTEGER NOT NULL,
+      PRIMARY KEY (source, tool)
+    );
+    CREATE TABLE IF NOT EXISTS local_usage_buckets (
+      source       TEXT NOT NULL,
+      tool         TEXT NOT NULL,
+      minute       INTEGER NOT NULL,
+      model        TEXT NOT NULL,
+      input        INTEGER NOT NULL,
+      output       INTEGER NOT NULL,
+      cache_write  INTEGER NOT NULL,
+      cache_read   INTEGER NOT NULL,
+      total        INTEGER NOT NULL,
+      PRIMARY KEY (source, tool, minute, model)
+    );
+    CREATE INDEX IF NOT EXISTS idx_local_usage_minute ON local_usage_buckets(minute);
   `);
   // Retain legacy storage keys and encrypted bytes; codex2 becomes an ordinary Codex account.
   d.transaction(() => {

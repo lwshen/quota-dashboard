@@ -590,6 +590,39 @@ body {
   font-size: 12px;
 }
 
+.local-usage-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+}
+
+.local-usage-toolbar .history-ranges {
+  margin-bottom: 0;
+}
+
+.local-usage-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  gap: 12px;
+}
+
+.local-usage-filters .field {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.local-usage-command {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.local-usage-dialog .management-feedback {
+  margin-bottom: 16px;
+}
+
 @media (max-width: 480px) {
   .history-dialog .history-body {
     padding-top: 16px;

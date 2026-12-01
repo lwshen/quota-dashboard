@@ -12,6 +12,7 @@ export function Header({
   onOpenLogin,
   onRefresh,
   onManageProviders,
+  onOpenLocalUsage,
   onLogout,
 }: {
   now: number;
@@ -20,6 +21,7 @@ export function Header({
   onOpenLogin: () => void;
   onRefresh: () => void;
   onManageProviders: () => void;
+  onOpenLocalUsage: () => void;
   onLogout: () => void;
 }) {
   // Initialize from the attribute the no-flash script already applied to <html>, so the
@@ -63,9 +65,10 @@ export function Header({
           ◐ {theme === "dark" ? "Light" : "Dark"}
         </button>
         {authed && (
-          <button type="button" className="tgl" onClick={onManageProviders}>
-            账号管理
-          </button>
+          <>
+            <button type="button" className="tgl" onClick={onOpenLocalUsage}>本地用量</button>
+            <button type="button" className="tgl" onClick={onManageProviders}>账号管理</button>
+          </>
         )}
         <div style={{ position: "relative" }}>
           {authed ? (

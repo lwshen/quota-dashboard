@@ -52,6 +52,33 @@ Choose **历史曲线** (History) on a card to view the past 24 hours, 7 days, o
 
 The dashboard and quota history are publicly readable by anyone who can reach the service. Visitors can see aliases, groups, and quota usage. Account identity, balances, and spend require administrator access. Restrict access at the reverse proxy or network level if the dashboard itself should be private.
 
+### Local usage trends
+
+From the repository directory on a device running Claude Code or Codex, export its local usage:
+
+```bash
+node scripts/export-local-usage.mjs "My device" > local-usage.json
+```
+
+Sign in to the dashboard, open **本地用量** (Local usage), and choose **导入用量** (Import usage). The view shows today's hourly usage and daily usage for the last 7 or 30 days in the browser's timezone. Filter by device, tool, or model and switch between total, uncached input, output, and cache token counts.
+
+The script reads `~/.claude/projects` and `~/.config/claude/projects` for Claude Code, and `~/.codex/sessions` and `~/.codex/archived_sessions` for Codex. Set `CLAUDE_PROJECTS_DIR`, `CLAUDE_CONFIG_DIR`, or `CODEX_HOME` for custom paths. The export contains up to 31 days of token counts grouped by minute and model. The original session logs stay on the device.
+
+#### Automatic upload
+
+Generate a dedicated token with `openssl rand -hex 32`, set `LOCAL_USAGE_UPLOAD_TOKEN` on the dashboard server, and restart it. For Docker, add the variable to `.env.docker` and recreate the container.
+
+Set the same token in `LOCAL_USAGE_UPLOAD_TOKEN` on the collecting device, then run:
+
+```bash
+export LOCAL_USAGE_DASHBOARD_URL=https://quota.example.com
+node scripts/export-local-usage.mjs "My device" --watch
+```
+
+Watch mode uploads on startup and then every five minutes by default while the process is running. Failed uploads retry on the next cycle. Set `LOCAL_USAGE_UPLOAD_INTERVAL_SECONDS` to change the interval. A system scheduler can use `--upload` for a one-shot run. Use HTTPS when sending reports to another machine.
+
+Newer reports replace earlier reports for the same device and tool. Give each device a distinct name, and reuse it for both manual and automatic imports. The trend view refreshes every 30 seconds while open and requires administrator access.
+
 ## Deploy
 
 Run one long-lived instance for background polling and OAuth renewal. Keep the encryption key and data directory across restarts and upgrades. SQLite credentials are encrypted with AES-256-GCM and need the original `APP_ENC_KEY` to be decrypted.

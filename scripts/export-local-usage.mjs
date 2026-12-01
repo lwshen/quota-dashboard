@@ -1,0 +1,223 @@
+import { createReadStream } from "node:fs";
+import { readdir } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { setTimeout as delay } from "node:timers/promises";
+import { parseArgs } from "node:util";
+
+const minuteMs = 60_000;
+const fields = ["input", "output", "cacheWrite", "cacheRead", "total"];
+const count = (value) => Number.isSafeInteger(value) && value >= 0;
+
+function label(value) {
+  return typeof value === "string" && value.length > 0 && value.length <= 160
+    && value === value.trim() && !/[\u0000-\u001f\u007f]/.test(value);
+}
+
+function configuredPaths(value) {
+  return value?.split(",").map((path) => path.trim()).filter(Boolean)
+    .map((path) => resolve(path === "~" ? homedir() : path.replace(/^~\//, `${homedir()}/`))) ?? [];
+}
+
+async function* jsonlFiles(directory, optional = true) {
+  let entries;
+  try {
+    entries = await readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if (optional && error.code === "ENOENT") return;
+    throw error;
+  }
+  for (const entry of entries) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) yield* jsonlFiles(path, false);
+    if (entry.isFile() && entry.name.endsWith(".jsonl")) yield path;
+  }
+}
+
+async function* logEntries(path) {
+  const stream = createReadStream(path, { encoding: "utf8" });
+  const lines = createInterface({ input: stream, crlfDelay: Infinity });
+  for await (const line of lines) {
+    let entry;
+    try { entry = JSON.parse(line); } catch { continue; }
+    if (!entry || typeof entry.timestamp !== "string") continue;
+    const time = Date.parse(entry.timestamp);
+    if (Number.isFinite(time)) yield { entry, time };
+  }
+}
+
+async function* claudeEvents(path) {
+  for await (const { entry, time } of logEntries(path)) {
+    const usage = entry.message?.usage;
+    if (!count(usage?.input_tokens) || !count(usage.output_tokens)) continue;
+    const input = usage.input_tokens;
+    const output = usage.output_tokens;
+    const cacheWrite = count(usage.cache_creation_input_tokens) ? usage.cache_creation_input_tokens : 0;
+    const cacheRead = count(usage.cache_read_input_tokens) ? usage.cache_read_input_tokens : 0;
+    const id = entry.message.id && entry.requestId ? JSON.stringify([entry.message.id, entry.requestId]) : null;
+    yield { time, id, model: entry.message.model, input, output, cacheWrite, cacheRead, total: input + output + cacheWrite + cacheRead };
+  }
+}
+
+function codexCounts(usage) {
+  if (!count(usage?.input_tokens) || !count(usage.output_tokens)) return null;
+  const cacheRead = count(usage.cached_input_tokens) ? usage.cached_input_tokens : 0;
+  const cacheWrite = count(usage.cache_write_input_tokens) ? usage.cache_write_input_tokens : 0;
+  return {
+    input: Math.max(0, usage.input_tokens - cacheRead - cacheWrite),
+    output: usage.output_tokens,
+    cacheRead,
+    cacheWrite,
+    total: count(usage.total_tokens) ? usage.total_tokens : usage.input_tokens + usage.output_tokens,
+  };
+}
+
+async function* codexEvents(path) {
+  let previous = null;
+  let model;
+  for await (const { entry, time } of logEntries(path)) {
+    const payload = entry.payload;
+    if (entry.type === "turn_context" && label(payload?.model)) model = payload.model;
+    if (entry.type !== "event_msg" || payload?.type !== "token_count" || !payload.info) continue;
+    const total = codexCounts(payload.info.total_token_usage);
+    const last = codexCounts(payload.info.last_token_usage);
+    let tokens = last;
+    if (total) {
+      // Codex re-emits unchanged cumulative counts alongside rate-limit updates.
+      if (previous && total.total <= previous.total) continue;
+      if (!tokens) {
+        tokens = Object.fromEntries(fields.map((field) => [field, Math.max(0, total[field] - (previous?.[field] ?? 0))]));
+      }
+      previous = total;
+    }
+    if (!tokens?.total) continue;
+    const eventModel = payload.info.model ?? payload.model ?? model;
+    // Copied rollout history preserves event timestamps and cumulative token counts.
+    const id = JSON.stringify([entry.timestamp, total, tokens]);
+    yield { time, id, model: eventModel, ...tokens };
+  }
+}
+
+async function collect(tool, paths, events, startMinute, capturedAt) {
+  const seenFiles = new Set();
+  const seenEvents = new Set();
+  const buckets = new Map();
+  let firstMinute = Infinity;
+
+  for (const directory of paths) {
+    for await (const file of jsonlFiles(directory)) {
+      if (seenFiles.has(file)) continue;
+      seenFiles.add(file);
+      for await (const { time, id, model: rawModel, ...tokens } of events(file)) {
+        if (time < 0 || time > capturedAt) continue;
+        const minute = Math.floor(time / minuteMs);
+        firstMinute = Math.min(firstMinute, minute);
+        if (minute < startMinute || !tokens.total || (id !== null && seenEvents.has(id))) continue;
+        if (id !== null) seenEvents.add(id);
+        const model = label(rawModel) ? rawModel : "unknown";
+        const key = `${minute}:${model}`;
+        const bucket = buckets.get(key);
+        if (bucket) {
+          for (const field of fields) bucket[field] += tokens[field];
+        } else {
+          buckets.set(key, { minute, model, ...tokens });
+        }
+      }
+    }
+  }
+
+  return firstMinute === Infinity ? null : { tool, from: Math.max(startMinute, firstMinute), buckets: [...buckets.values()] };
+}
+
+async function buildReport(source) {
+  const capturedAt = Date.now();
+  const startMinute = Math.floor(capturedAt / minuteMs) - 31 * 1440;
+  const projectOverride = configuredPaths(process.env.CLAUDE_PROJECTS_DIR);
+  const claudeHomes = configuredPaths(process.env.CLAUDE_CONFIG_DIR);
+  const codexHomes = configuredPaths(process.env.CODEX_HOME);
+  const claudePaths = projectOverride.length ? projectOverride : (
+    claudeHomes.length ? claudeHomes : [join(homedir(), ".claude"), join(homedir(), ".config", "claude")]
+  ).map((home) => join(home, "projects"));
+  const codexPaths = (codexHomes.length ? codexHomes : [join(homedir(), ".codex")])
+    .flatMap((home) => [join(home, "sessions"), join(home, "archived_sessions")]);
+
+  const reports = (await Promise.all([
+    collect("claude", claudePaths, claudeEvents, startMinute, capturedAt),
+    collect("codex", codexPaths, codexEvents, startMinute, capturedAt),
+  ])).filter(Boolean);
+  if (!reports.length) throw new Error("No Claude Code or Codex usage events found in the configured log directories.");
+  return { version: 1, source, capturedAt, reports };
+}
+
+function uploadConfig(watch) {
+  const token = process.env.LOCAL_USAGE_UPLOAD_TOKEN?.trim();
+  if (!token || /\s/.test(token)) throw new Error("Set LOCAL_USAGE_UPLOAD_TOKEN to the dashboard's upload token.");
+  const url = URL.parse(process.env.LOCAL_USAGE_DASHBOARD_URL ?? "");
+  if (!url || !["https:", "http:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error("Set LOCAL_USAGE_DASHBOARD_URL to the dashboard's HTTP or HTTPS base URL.");
+  }
+  url.pathname = `${url.pathname.replace(/\/+$/, "")}/api/local-usage/upload`;
+  const interval = Number(process.env.LOCAL_USAGE_UPLOAD_INTERVAL_SECONDS?.trim() || 300);
+  if (watch && (!Number.isSafeInteger(interval) || interval < 1 || interval * 1000 > 2 ** 31 - 1)) {
+    throw new Error("LOCAL_USAGE_UPLOAD_INTERVAL_SECONDS must be a positive whole number within the timer range.");
+  }
+  return { url, token, intervalMs: interval * 1000 };
+}
+
+async function uploadReport(source, { url, token }) {
+  const report = await buildReport(source);
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(report),
+    redirect: "error",
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    if (response.status === 401) throw new Error("Upload token rejected. Check LOCAL_USAGE_UPLOAD_TOKEN on the device and dashboard.");
+    if (response.status === 413) throw new Error("The dashboard rejected the report because it was too large.");
+    throw new Error(`Upload failed (HTTP ${response.status}).`);
+  }
+
+  const result = await response.json();
+  if (result?.source !== source || !count(result.updated)) throw new Error("The dashboard returned an invalid upload receipt.");
+  console.log(`[${new Date().toISOString()}] Uploaded usage for ${source} (${result.updated} tool reports updated).`);
+}
+
+async function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: { help: { type: "boolean", short: "h" }, upload: { type: "boolean" }, watch: { type: "boolean" } },
+  });
+  const source = positionals[0]?.trim();
+  if (values.help || positionals.length !== 1 || !label(source)) {
+    console.error('Usage: node scripts/export-local-usage.mjs "Device name" [--upload | --watch]');
+    process.exitCode = values.help ? 0 : 1;
+    return;
+  }
+  if (!values.watch && !values.upload) {
+    console.log(JSON.stringify(await buildReport(source)));
+    return;
+  }
+
+  const config = uploadConfig(values.watch);
+  if (!values.watch) {
+    await uploadReport(source, config);
+    return;
+  }
+  while (true) {
+    try {
+      await uploadReport(source, config);
+    } catch (error) {
+      console.error(`[${new Date().toISOString()}] ${error.message} Retrying in ${config.intervalMs / 1000}s.`);
+    }
+    await delay(config.intervalMs);
+  }
+}
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
