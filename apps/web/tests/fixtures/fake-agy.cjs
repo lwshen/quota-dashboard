@@ -44,7 +44,12 @@ switch (scenario) {
     break;
   }
   case "big":
-    process.stdout.write("x".repeat(2 * 1024 * 1024));
+    // The first write lands exactly on a 1 KiB cap; staying alive means only a kill ends the run.
+    process.stdout.write("x".repeat(1024));
+    setTimeout(() => {
+      process.stdout.write("x".repeat(2 * 1024 * 1024 - 1024));
+      hang();
+    }, 200);
     break;
   case "slow": {
     const timeline = join(home, "..", "timeline");

@@ -121,10 +121,10 @@ async function spawnAgy(config: AgyRunnerConfig, cwd: string, env: Record<string
   }, config.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 
   child.stdout.on("data", (chunk: Buffer) => {
-    if (bytes >= maxBytes) return;
     const kept = chunk.subarray(0, maxBytes - bytes);
     chunks.push(kept);
     bytes += kept.length;
+    // Also covers a chunk that arrives after the cap was filled exactly.
     if (kept.length < chunk.length) stop();
   });
   // stderr may carry the login URL; it is matched in memory and never logged or returned.
