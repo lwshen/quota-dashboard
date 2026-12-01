@@ -1,6 +1,8 @@
 // Parser for the Antigravity `agy -p /usage --output-format json` report.
 
-import type { NamedRateWindow } from "../model";
+import type { ProviderDescriptor, ProviderFetchStrategy } from "../adapter";
+import { NotConfiguredError, UnauthorizedError, UpstreamError } from "../adapter";
+import type { NamedRateWindow, UsageSnapshot } from "../model";
 import { asRecord, clampPercent, nonEmptyString, num, parseIsoOrUnix, safeJson } from "../decode";
 
 // agy reports an untouched bucket's reset as the Unix epoch; treat anything this old as "no reset".
@@ -97,3 +99,51 @@ export function parseAgyUsageReport(text: string): NamedRateWindow[] | null {
   const windows = parsedGroups.flatMap((g) => g.buckets.map((b) => b.window));
   return windows.some((w) => w.usageKnown) ? windows : null;
 }
+
+const AUTH_ERROR = /authentication|unauthenticated|not logged in|login required/i;
+
+const agyCliStrategy: ProviderFetchStrategy = {
+  id: "agy-cli",
+  sourceMode: "cli",
+  isAvailable: () => true,
+  shouldFallback: () => false,
+  async fetch(_creds, ctx): Promise<UsageSnapshot> {
+    if (!ctx.cli) throw new NotConfiguredError("此部署未启用 agy CLI");
+    const run = await ctx.cli.agyUsage();
+    if (run.authRequired) {
+      throw new UnauthorizedError("agy 未登录或登录已失效，请在服务器上运行 node scripts/agy-login.mjs <账号 ID> 重新登录");
+    }
+    if (run.timedOut) throw new UpstreamError(undefined, "agy 查询超时");
+    const windows = parseAgyUsageReport(run.stdout);
+    if (!windows) {
+      const root = asRecord(safeJson(run.stdout));
+      if (root?.status === "ERROR") {
+        const error = nonEmptyString(root.error) ?? "";
+        if (AUTH_ERROR.test(error)) {
+          throw new UnauthorizedError("agy 未登录或登录已失效，请在服务器上运行 node scripts/agy-login.mjs <账号 ID> 重新登录");
+        }
+        throw new UpstreamError(undefined, `agy 返回错误：${error.slice(0, 200)}`);
+      }
+      throw new UpstreamError(undefined, "agy 未返回可用额度");
+    }
+    return {
+      provider: "agy",
+      primary: null,
+      secondary: null,
+      tertiary: null,
+      extraRateWindows: windows,
+      identity: run.accountEmail ? { providerID: "agy", accountEmail: run.accountEmail } : null,
+      dataConfidence: "exact",
+      updatedAt: ctx.now.toISOString(),
+    };
+  },
+};
+
+export const agyDescriptor: ProviderDescriptor = {
+  provider: "agy",
+  label: "Antigravity (agy CLI)",
+  accentColor: "#60ba7e",
+  producesRateWindows: true,
+  credentialFields: [],
+  resolveStrategies: (mode) => (mode === "auto" || mode === "cli" ? [agyCliStrategy] : []),
+};

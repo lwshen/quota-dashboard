@@ -80,3 +80,39 @@ test("rejects reports that are not successful usage commands", () => {
   assert.equal(p(JSON.stringify({ status: "SUCCESS", command: { name: "usage", data: {} } })), null);
   assert.equal(p(report([{ name: "Gemini", buckets: [{ id: "g-5h", window: "5h", disabled: true, remaining_fraction: 1 }] }])), null);
 });
+
+const agyStrategy = () => core.getDescriptor("agy").resolveStrategies("auto")[0];
+const agyCtx = (cli) => ({ now: new Date("2026-12-01T00:00:00Z"), http: {}, cli });
+const runner = (result) => ({ agyUsage: async () => ({ stdout: "", timedOut: false, authRequired: false, ...result }) });
+
+test("agy snapshot carries the parsed windows and the signed-in email", async () => {
+  const cli = runner({ stdout: report(groups().slice(0, 2)), accountEmail: "user@example.com" });
+  const snap = await agyStrategy().fetch({}, agyCtx(cli));
+  assert.equal(snap.provider, "agy");
+  assert.equal(snap.primary, null);
+  assert.equal(snap.secondary, null);
+  assert.equal(snap.tertiary, null);
+  assert.equal(snap.extraRateWindows.length, 4);
+  assert.equal(snap.identity.accountEmail, "user@example.com");
+  assert.equal(snap.dataConfidence, "exact");
+  const anon = await agyStrategy().fetch({}, agyCtx(runner({ stdout: report(groups().slice(0, 2)) })));
+  assert.equal(anon.identity, null);
+});
+
+test("agy maps runner outcomes to typed errors", async () => {
+  const run = (cli) => agyStrategy().fetch({}, agyCtx(cli));
+  await assert.rejects(run(runner({ authRequired: true })), (e) => e instanceof core.UnauthorizedError && e.message.includes("agy 未登录"));
+  await assert.rejects(run(runner({ stdout: '{"status":"ERROR","error":"authentication failed or timed out"}' })), core.UnauthorizedError);
+  await assert.rejects(run(runner({ timedOut: true })), (e) => e instanceof core.UpstreamError && e.message.includes("超时"));
+  await assert.rejects(run(runner({ stdout: '{"status":"ERROR","error":"boom"}' })), (e) => e instanceof core.UpstreamError && e.message.includes("boom"));
+  await assert.rejects(run(runner({ stdout: report([]) })), (e) => e instanceof core.UpstreamError && e.message.includes("未返回可用额度"));
+  await assert.rejects(run(undefined), core.NotConfiguredError);
+});
+
+test("agy only resolves in auto and cli modes and never revives the legacy id", () => {
+  const d = core.getDescriptor("agy");
+  assert.deepEqual(d.resolveStrategies("oauth"), []);
+  assert.equal(d.resolveStrategies("cli").length, 1);
+  assert.equal(core.isProvider("antigravity"), false);
+  assert.ok(core.listDescriptors().some((x) => x.provider === "agy"));
+});

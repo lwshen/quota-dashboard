@@ -46,7 +46,7 @@ export async function POST(req: Request) {
     (body.provider !== undefined && typeof body.provider !== "string") ||
     (body.fields != null && (typeof body.fields !== "object" || Array.isArray(body.fields))) ||
     (body.action != null && body.action !== "update" && body.action !== "replace") ||
-    (body.mode != null && !["auto", "api", "oauth", "web"].includes(body.mode)) ||
+    (body.mode != null && !["auto", "api", "oauth", "web", "cli"].includes(body.mode)) ||
     (body.clearFields != null && (!Array.isArray(body.clearFields) || body.clearFields.some((key) => typeof key !== "string")))) {
     return NextResponse.json({ error: "凭据请求格式不正确" }, { status: 400 });
   }

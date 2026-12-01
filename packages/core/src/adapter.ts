@@ -61,14 +61,27 @@ export interface ProviderCredentials {
   };
 }
 
+export interface CliRunResult {
+  stdout: string;
+  timedOut: boolean;
+  authRequired: boolean;
+  accountEmail?: string | null;
+}
+
+/** Subprocess access is injected by the host; core stays free of Node built-ins. */
+export interface CliRunner {
+  agyUsage(): Promise<CliRunResult>;
+}
+
 export interface FetchContext {
   now: Date;
   http: HttpClient;
   /** Used for reset backfill / identity matching. */
   cachedSnapshot?: UsageSnapshot | null;
+  cli?: CliRunner;
 }
 
-export type SourceMode = "auto" | "api" | "oauth" | "web";
+export type SourceMode = "auto" | "api" | "oauth" | "web" | "cli";
 
 export interface ProviderFetchStrategy {
   id: string;

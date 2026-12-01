@@ -242,3 +242,14 @@ test("multiple accounts share a provider adapter while isolating token rotation,
   assert.equal(records.get("personal").credentials.refreshToken, "personal-refresh-rotated");
   assert.deepEqual(publications.map(([id, snapshot]) => [id, snapshot.provider]).sort(), [["personal", "codex"], ["work", "codex"]]);
 });
+
+test("passes the account's cli runner into the fetch context", async () => {
+  const seen = [];
+  const f = fixture({ usage: async (_creds, ctx) => { seen.push(ctx.cli); return { provider: "grok" }; } });
+  f.dependencies.cli = (id) => ({ id });
+  await core.createUsageFetcher(f.dependencies)("acct-1");
+  assert.deepEqual(seen, [{ id: "acct-1" }]);
+  const plain = fixture({ usage: async (_creds, ctx) => { seen.push(ctx.cli); return { provider: "grok" }; } });
+  await plain.fetch("acct-1");
+  assert.equal(seen[1], undefined);
+});
