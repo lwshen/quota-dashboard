@@ -12,7 +12,7 @@ The interface is available in English and Simplified Chinese. It follows the bro
 
 ## Run locally
 
-Use Node.js 22 (see [`.nvmrc`](./.nvmrc)) and pnpm 11.9.0 (pinned in [`package.json`](./package.json)). Run these commands from the repository root.
+Use Node.js 26 (see [`.nvmrc`](./.nvmrc)) and pnpm 11.9.0 (pinned in [`package.json`](./package.json)). Run these commands from the repository root.
 
 ```bash
 pnpm install --frozen-lockfile

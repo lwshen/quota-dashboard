@@ -12,7 +12,7 @@
 
 ## 本地运行
 
-使用 Node.js 22 和 pnpm 11.9.0，版本见 [`.nvmrc`](./.nvmrc) 和 [`package.json`](./package.json)。在仓库根目录运行：
+使用 Node.js 26 和 pnpm 11.9.0，版本见 [`.nvmrc`](./.nvmrc) 和 [`package.json`](./package.json)。在仓库根目录运行：
 
 ```bash
 pnpm install --frozen-lockfile
