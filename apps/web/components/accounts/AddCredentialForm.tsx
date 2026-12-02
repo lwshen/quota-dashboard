@@ -127,7 +127,9 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
       if (!res.ok || data.result?.error) throw new Error(data.error ?? data.result?.error ?? t("cred.fetchFailed"));
       setFeedback({ text: enable ? t("cred.fetchedEnabled") : t("cred.fetched") });
     } catch (e) {
-      setFeedback({ text: `${enabled ? t("cred.enabledFetchFailed") : ""}${e instanceof Error ? e.message : t("cred.fetchFailed")}`, error: true });
+      const error = e instanceof Error ? e.message : t("cred.fetchFailed");
+      // Keep the whole sentence in one message so each language controls its own word order.
+      setFeedback({ text: enabled ? t("cred.enabledFetchFailed", { error }) : error, error: true });
     } finally {
       await reloadAfterSave();
       setWorking(false);
