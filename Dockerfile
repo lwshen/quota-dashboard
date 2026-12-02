@@ -1,6 +1,7 @@
-FROM node:22-slim AS base
+FROM node:26-slim AS base
 RUN apt-get update && apt-get install -y --no-install-recommends python3 build-essential && rm -rf /var/lib/apt/lists/*
-RUN corepack enable
+# Node 25+ no longer bundles Corepack; install it so the pnpm pin in package.json stays the single source of truth.
+RUN npm install -g corepack && corepack enable
 WORKDIR /app
 
 FROM base AS deps
@@ -41,7 +42,7 @@ WORKDIR /app
 COPY --from=build /app/apps/web/.next/standalone ./
 COPY --from=build /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=build /app/apps/web/public ./apps/web/public
-# agy is a Go binary and verifies TLS against the system CA bundle, which node:22-slim lacks.
+# agy is a Go binary and verifies TLS against the system CA bundle, which node:26-slim lacks.
 COPY --from=agy /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=agy /opt/agy/bin/agy /opt/agy/bin/agy
 COPY scripts/agy-login.mjs ./scripts/agy-login.mjs

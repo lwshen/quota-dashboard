@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Use Node.js 22 and the pinned pnpm version in [package.json](./package.json). Run commands from the repository root.
+Use Node.js 26 and the pinned pnpm version in [package.json](./package.json). Run commands from the repository root.
 
 ```bash
 pnpm install --frozen-lockfile
