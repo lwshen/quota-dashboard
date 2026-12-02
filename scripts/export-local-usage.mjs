@@ -101,9 +101,19 @@ async function* codexEvents(path) {
 
 async function collect(tool, paths, events, startMinute, capturedAt) {
   const seenFiles = new Set();
-  const seenEvents = new Set();
+  const finalEvents = new Map();
   const buckets = new Map();
   let firstMinute = Infinity;
+
+  const add = ({ minute, model, tokens }) => {
+    const key = `${minute}:${model}`;
+    const bucket = buckets.get(key);
+    if (bucket) {
+      for (const field of fields) bucket[field] += tokens[field];
+    } else {
+      buckets.set(key, { minute, model, ...tokens });
+    }
+  };
 
   for (const directory of paths) {
     for await (const file of jsonlFiles(directory)) {
@@ -113,19 +123,21 @@ async function collect(tool, paths, events, startMinute, capturedAt) {
         if (time < 0 || time > capturedAt) continue;
         const minute = Math.floor(time / minuteMs);
         firstMinute = Math.min(firstMinute, minute);
-        if (minute < startMinute || !tokens.total || (id !== null && seenEvents.has(id))) continue;
-        if (id !== null) seenEvents.add(id);
-        const model = label(rawModel) ? rawModel : "unknown";
-        const key = `${minute}:${model}`;
-        const bucket = buckets.get(key);
-        if (bucket) {
-          for (const field of fields) bucket[field] += tokens[field];
-        } else {
-          buckets.set(key, { minute, model, ...tokens });
+        if (minute < startMinute || !tokens.total) continue;
+        const event = { minute, model: label(rawModel) ? rawModel : "unknown", tokens };
+        if (id === null) {
+          add(event);
+          continue;
         }
+        // Claude Code rewrites a streaming message under the same ID as its usage grows, and copied
+        // or resumed logs repeat records. Counts only grow, so the largest record is the final one;
+        // keeping it is independent of file order, unlike keeping the first or last record seen.
+        const kept = finalEvents.get(id);
+        if (!kept || tokens.total >= kept.tokens.total) finalEvents.set(id, event);
       }
     }
   }
+  for (const event of finalEvents.values()) add(event);
 
   return firstMinute === Infinity ? null : { tool, from: Math.max(startMinute, firstMinute), buckets: [...buckets.values()] };
 }
