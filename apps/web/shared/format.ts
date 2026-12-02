@@ -143,6 +143,19 @@ export function localizeTitle(title: string, lang: Lang): string {
   return TITLE_FRAGMENTS_EN.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), title);
 }
 
+// Credential field labels come from provider descriptors in Chinese; translate their
+// parenthetical notes for English display. Help texts stay as the descriptors define them.
+const FIELD_LABEL_EN: [RegExp, string][] = [
+  [/（可选，用于自动刷新）/g, " (optional, for auto refresh)"], [/（可选，用于自动续期）/g, " (optional, for auto renewal)"],
+  [/（自动续期时必填）/g, " (required for auto renewal)"], [/（推荐）/g, " (recommended)"], [/（可选）/g, " (optional)"],
+  [/过期时间/g, "Expiry"], [/货币符号/g, "Currency symbol"], [/（/g, " ("], [/）/g, ")"],
+];
+
+export function localizeFieldLabel(label: string, lang: Lang): string {
+  if (lang === "zh") return label;
+  return FIELD_LABEL_EN.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), label);
+}
+
 /** Extract a `used/limit` fraction from a reset description (e.g. "Rate: 100/100 per 5h" → "100/100"). */
 export function extractFraction(desc: string | null | undefined): string | null {
   if (!desc) return null;
