@@ -156,6 +156,13 @@ export function localizeFieldLabel(label: string, lang: Lang): string {
   return FIELD_LABEL_EN.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), label);
 }
 
+/** Display-time English for the common "<file> 里的 <key>" credential help pattern; other help stays as written. */
+export function localizeFieldHelp(help: string, lang: Lang): string {
+  if (lang === "zh") return help;
+  const m = help.match(/^(\S+) 里的 (\S+)$/);
+  return m ? `${m[2]} in ${m[1]}` : help;
+}
+
 /** Extract a `used/limit` fraction from a reset description (e.g. "Rate: 100/100 per 5h" → "100/100"). */
 export function extractFraction(desc: string | null | undefined): string | null {
   if (!desc) return null;

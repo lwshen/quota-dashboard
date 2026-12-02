@@ -5,7 +5,7 @@ import { parseGrokAuthFile, type GrokAuthImport } from "@quota/core/grok-auth";
 import { useI18n } from "@/client/i18n";
 import { credentialStatus, type CredentialFieldMeta, type CredentialMeta, type ProviderMeta } from "@/shared/provider-management";
 import { agyLoginCommands } from "@/shared/agy";
-import { formatTimeOfDay, localizeFieldLabel } from "@/shared/format";
+import { formatTimeOfDay, localizeFieldHelp, localizeFieldLabel } from "@/shared/format";
 import { CredentialJsonImport } from "@/components/accounts/CredentialJsonImport";
 
 const STATUS_BADGE = { success: "good", error: "danger", muted: "muted" } as const;
@@ -162,7 +162,7 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
             aria-label={revealed[field.key] ? t("cred.hideLabel", { label: label(field) }) : t("cred.showLabel", { label: label(field) })} aria-pressed={!!revealed[field.key]}
             onClick={() => setRevealed((previous) => ({ ...previous, [field.key]: !previous[field.key] }))}>{revealed[field.key] ? t("cred.hide") : t("cred.show")}</button>}
         </div>
-        <p className="field-help" id={`${id}-help`}>{field.help ?? (field.required ? t("cred.requiredHelp") : t("cred.optionalHelp"))}</p>
+        <p className="field-help" id={`${id}-help`}>{field.help ? localizeFieldHelp(field.help, lang) : (field.required ? t("cred.requiredHelp") : t("cred.optionalHelp"))}</p>
         {errors[field.key] && <p className="field-error" id={`${id}-error`}>{errors[field.key]}</p>}
       </div>
     );
