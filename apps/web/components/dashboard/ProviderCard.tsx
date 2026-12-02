@@ -1,7 +1,7 @@
 import { useI18n } from "@/client/i18n";
 import { LedMeter } from "@/components/dashboard/LedMeter";
 import { deriveCardState, type ProviderView } from "@/shared/card-state";
-import { formatCost, formatTimeOfDay, localizeTitle, parseValueBlock, splitLabel } from "@/shared/format";
+import { formatCodexIdentity, formatCost, formatTimeOfDay, localizeTitle, parseValueBlock, splitLabel } from "@/shared/format";
 import { intlLocale } from "@/shared/i18n";
 
 export type { ProviderView } from "@/shared/card-state";
@@ -31,7 +31,10 @@ export function ProviderCard({
   const id = view.accountId ?? view.provider;
   const displayName = view.alias ?? name;
 
-  const loginText = s?.identity?.loginMethod ?? null;
+  const loginMethod = s?.identity?.loginMethod;
+  const loginText = loginMethod && (view.provider === "codex" || view.provider === "codex2")
+    ? formatCodexIdentity(loginMethod, lang)
+    : loginMethod;
   const email = s?.identity?.accountEmail ?? null;
   const cost = s?.providerCost ?? null;
   const resetCreditsExpireAt = s?.identity?.resetCreditsExpireAt;

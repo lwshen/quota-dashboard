@@ -8,12 +8,16 @@ const core = require(join(process.env.QUOTA_TEST_BUILD_DIR, "index.js"));
 
 const { load } = createWebLoader();
 const { ProviderCard } = load("components/dashboard/ProviderCard.tsx");
+const { I18nProvider } = load("client/i18n.tsx");
 const { formatCost, laneMeta } = load("shared/format.ts");
 const now = new Date("2026-10-25T12:00:00Z");
-const render = (snapshot) => renderToStaticMarkup(React.createElement(ProviderCard, {
-  view: { provider: snapshot.provider, label: snapshot.provider, snapshot, error: null, fetchedAt: now.toISOString() },
-  now: now.getTime(), authed: true,
-}));
+function render(snapshot, lang = "zh") {
+  const card = React.createElement(ProviderCard, {
+    view: { provider: snapshot.provider, label: snapshot.provider, snapshot, error: null, fetchedAt: now.toISOString() },
+    now: now.getTime(), authed: true,
+  });
+  return renderToStaticMarkup(React.createElement(I18nProvider, { initialLang: lang, initialPref: lang }, card));
+}
 async function parse(provider, body) {
   return core.runPipeline(core.getDescriptor(provider), "auto", { bearerToken: "synthetic" }, {
     now, http: { get: async () => ({ status: 200, body: JSON.stringify(body), headers: {} }) },
@@ -52,6 +56,35 @@ test("card shows zero credits as zero and preserves both monthly quota and indep
   assert.equal(formatCost({ limit: 0, used: 0, balance: 0, currencyCode: "USD" }), "0.00 USD");
   assert.equal(formatCost({ limit: 25, used: 0, currencyCode: "USD", period: "Credits balance" }), "25.00 USD");
   assert.equal(formatCost({ limit: 0, used: 0, currencyCode: "USD", period: "Credits balance" }), "0.00 USD");
+});
+
+test("Codex cards display Business Premium across both languages and layouts", () => {
+  for (const provider of ["codex", "codex2"]) {
+    for (const primary of [null, { usedPercent: 25, windowMinutes: 300 }]) {
+      const snapshot = { provider, primary, identity: { loginMethod: "Plan: self_serve_business_prolite · 重置次数: 2" } };
+      for (const lang of ["zh", "en"]) {
+        const html = render(snapshot, lang);
+        assert.match(html, /Business Premium/);
+        assert.match(html, /重置次数: 2/);
+        assert.doesNotMatch(html, /self_serve_business_prolite/);
+      }
+    }
+  }
+  assert.match(render({ provider: "codex", identity: { loginMethod: "Plan: self_serve_business_prolite_v2" } }), /self_serve_business_prolite_v2/);
+});
+
+test("Codex cards distinguish Pro tiers and recognize workspace plan aliases", () => {
+  for (const [id, name] of [
+    ["prolite", "Pro Lite"], ["pro", "Pro"], ["promax", "Pro Max"],
+    ["self_serve_business_usage_based", "Self Serve Business Usage Based"],
+    ["ent26", "Enterprise"], ["hc", "Enterprise"], ["education", "Edu"],
+    ["EDU_PRO", "Edu Pro"], ["sci_plus", "Academic Researchers Plus"],
+  ]) {
+    const html = render({ provider: "codex", identity: { loginMethod: `Plan: ${id}` } });
+    assert.ok(html.includes(`>${name}</span>`), id);
+  }
+  const other = render({ provider: "grok", identity: { loginMethod: "Plan: pro" } });
+  assert.match(other, />pro<\/span>/);
 });
 
 test("Codex cards show reset-credit expiry in local time with and without quota windows", () => {

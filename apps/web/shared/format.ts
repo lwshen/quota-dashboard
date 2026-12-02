@@ -3,7 +3,7 @@
 // Server callers (notifications, usage history) use the default Chinese output, so every
 // `lang` parameter defaults to "zh" and translation happens at display time only.
 import type { ProviderCostSnapshot } from "@quota/core";
-import type { Lang } from "@/shared/i18n";
+import { CODEX_PLAN_NAMES, type Lang } from "@/shared/i18n";
 
 export function formatCost(cost: ProviderCostSnapshot, lang: Lang = "zh"): string {
   const unit = cost.currencyCode ? ` ${cost.currencyCode}` : "";
@@ -170,11 +170,19 @@ export function extractFraction(desc: string | null | undefined): string | null 
   return m ? m[0].replace(/\s+/g, "") : null;
 }
 
+const PLAN_LABEL = { zh: "套餐", en: "Plan" };
 const VALUE_LABELS: Record<string, { zh: string; en: string }> = {
   Balance: { zh: "余额", en: "Balance" },
   Credits: { zh: "额度", en: "Credits" },
-  Plan: { zh: "套餐", en: "Plan" },
+  Plan: PLAN_LABEL,
 };
+
+export function formatCodexIdentity(text: string, lang: Lang): string {
+  return text.replace(/^Plan: (\w+)(?= · |$)/, (original, id: string) => {
+    const name = CODEX_PLAN_NAMES.get(id.toLowerCase());
+    return name ? `${PLAN_LABEL[lang]}: ${name}` : original;
+  });
+}
 
 /** Parse a freeform identity string like "Balance: $128.40 · $5 in deficit" into a value block. */
 export function parseValueBlock(text: string, lang: Lang = "zh"): { label: string; value: string; sub: string | null } {
