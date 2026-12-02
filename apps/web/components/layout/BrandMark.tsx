@@ -3,8 +3,8 @@ export function BrandMark({ className = "" }: { className?: string }) {
     <img
       className={`brand-mark ${className}`.trim()}
       src="/brand/quota-mark.png"
-      width={44}
-      height={40}
+      width={28}
+      height={25}
       alt=""
       aria-hidden="true"
       draggable={false}

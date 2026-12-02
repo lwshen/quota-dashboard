@@ -11,6 +11,7 @@ export async function GET() {
     provider: d.provider,
     label: d.label,
     enabled: settings.get(d.provider) ?? true,
+    accentColor: d.accentColor ?? null,
     producesRateWindows: d.producesRateWindows,
     credentialFields: d.credentialFields,
   }));
