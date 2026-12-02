@@ -24,7 +24,9 @@ test("card shows actual Kimi duration and trusts each window independently", asy
   const snapshot = await parse("kimi", { usage: { limit: "100" }, limits: [{ window: { duration: 2, timeUnit: "TIME_UNIT_HOUR" }, detail: { limit: "100", used: "20" } }] });
   const html = render(snapshot);
   assert.match(html, /2小时速率/);
-  assert.match(html, /未知 · unknown/);
+  // Untrusted windows render the hatched UNKNOWN meter and "--%" instead of a fill.
+  assert.match(html, /class="bar-unknown"/);
+  assert.match(html, /--%/);
   assert.match(html, /20%/);
   assert.equal((html.match(/class="bar"/g) ?? []).length, 1);
   assert.equal(laneMeta("kimi", "secondary", null).title, "速率");

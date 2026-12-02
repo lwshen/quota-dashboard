@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useI18n } from "@/client/i18n";
 import { MAX_CREDENTIAL_IMPORT_BYTES, parseCredentialJson, type JsonCredentialProvider } from "@/shared/credential-import";
 
 export function CredentialJsonImport({ provider, busy, onBusyChange, onImported }: {
@@ -9,6 +10,7 @@ export function CredentialJsonImport({ provider, busy, onBusyChange, onImported 
   onBusyChange: (busy: boolean) => void;
   onImported: (fields: Record<string, string>) => void;
 }) {
+  const { t } = useI18n();
   const [method, setMethod] = useState<"file" | "text">("file");
   const [source, setSource] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -23,22 +25,28 @@ export function CredentialJsonImport({ provider, busy, onBusyChange, onImported 
   const id = `${provider}-json-import`;
 
   function apply(source: string) {
+    // Parser messages stay in Chinese (shared with tests); they are shown verbatim.
     const fields = parseCredentialJson(provider, source);
     onImported(fields);
     setSource("");
     setError(null);
   }
 
-  return <section className="credential-import" aria-labelledby={`${id}-title`}>
-    <div className="credential-section-heading"><h3 id={`${id}-title`}>从 JSON 导入</h3></div>
-    <div className="management-filters credential-import-methods" role="group" aria-label="JSON 导入方式">
-      {([{ key: "file", label: "选择文件" }, { key: "text", label: "粘贴 JSON" }] as const).map((item) =>
-        <button type="button" key={item.key} aria-pressed={method === item.key} disabled={busy}
-          onClick={() => { setMethod(item.key); setError(null); }}>{item.label}</button>)}
+  return <section className="import-box" aria-labelledby={`${id}-title`}>
+    <div className="import-head">
+      <div className="import-copy">
+        <h3 id={`${id}-title`} className="mono">{t("json.title")} :: {path}</h3>
+        <p id={`${id}-help`}>{t("json.help", { path })}</p>
+      </div>
+      <div className="chip-row" role="group" aria-label={t("json.methods")}>
+        {([{ key: "file", label: t("json.file") }, { key: "text", label: t("json.paste") }] as const).map((item) =>
+          <button type="button" key={item.key} className="chip mono" aria-pressed={method === item.key} disabled={busy}
+            onClick={() => { setMethod(item.key); setError(null); }}>{item.label}</button>)}
+      </div>
     </div>
-    {method === "file" ? <>
-      <label className="flabel" htmlFor={`${id}-file`}>JSON 凭据文件</label>
-      <input id={`${id}-file`} className="field" type="file" accept=".json,application/json" disabled={busy}
+    {method === "file" ? <div className="field-block">
+      <label className="field-label mono" htmlFor={`${id}-file`}>{t("json.fileLabel")}</label>
+      <input id={`${id}-file`} className="input input-file" type="file" accept=".json,application/json" disabled={busy}
         aria-invalid={!!error} aria-describedby={`${id}-help${error ? ` ${id}-error` : ""}`}
         onChange={async (event) => {
           const input = event.currentTarget, file = input.files?.[0];
@@ -47,25 +55,26 @@ export function CredentialJsonImport({ provider, busy, onBusyChange, onImported 
           setError(null);
           onBusyChange(true);
           try {
-            if (file.size > MAX_CREDENTIAL_IMPORT_BYTES) throw new Error("凭据文件过大，请选择不超过 1 MB 的 JSON 文件");
+            if (file.size > MAX_CREDENTIAL_IMPORT_BYTES) throw new Error(t("json.tooLarge"));
             apply(await file.text());
-          } catch (e) { setError(e instanceof Error ? e.message : "文件读取失败，请重新选择"); }
+          } catch (e) { setError(e instanceof Error ? e.message : t("json.readFailed")); }
           finally { input.value = ""; reading.current = false; onBusyChange(false); }
         }} />
-    </> : <>
-      <label className="flabel" htmlFor={`${id}-text`}>JSON 字符串</label>
-      <textarea ref={textarea} id={`${id}-text`} className="field credential-json-source" rows={5} value={source}
+    </div> : <div className="field-block">
+      <label className="field-label mono" htmlFor={`${id}-text`}>{t("json.textLabel")}</label>
+      <textarea ref={textarea} id={`${id}-text`} className="input textarea mono" rows={4} value={source}
         disabled={busy} autoComplete="off" spellCheck={false} autoCapitalize="off"
         placeholder={placeholder}
         aria-invalid={!!error} aria-describedby={`${id}-help${error ? ` ${id}-error` : ""}`}
         onChange={(event) => { setSource(event.target.value); setError(null); }} />
-      <button type="button" className="management-action" disabled={busy || !source.trim()} onClick={() => {
-        if (busy || reading.current) return;
-        try { apply(source); }
-        catch (e) { setError(e instanceof Error ? e.message : "导入失败，请检查 JSON 内容"); textarea.current?.focus(); }
-      }}>读取并填入表单</button>
-    </>}
-    <p className="fhelp" id={`${id}-help`}>支持 {path} 的完整内容或其中的 Token 对象（最多 1 MB）。在浏览器内解析，检查表单后保存。</p>
-    {error && <p className="credential-error" id={`${id}-error`} role="alert">{error}</p>}
+      <div className="row-end">
+        <button type="button" className="btn mono" disabled={busy || !source.trim()} onClick={() => {
+          if (busy || reading.current) return;
+          try { apply(source); }
+          catch (e) { setError(e instanceof Error ? e.message : t("json.parseFailed")); textarea.current?.focus(); }
+        }}>{t("json.apply")}</button>
+      </div>
+    </div>}
+    {error && <p className="field-error" id={`${id}-error`} role="alert">{error}</p>}
   </section>;
 }

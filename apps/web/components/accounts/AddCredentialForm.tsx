@@ -2,9 +2,13 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { parseGrokAuthFile, type GrokAuthImport } from "@quota/core/grok-auth";
+import { useI18n } from "@/client/i18n";
 import { credentialStatus, type CredentialFieldMeta, type CredentialMeta, type ProviderMeta } from "@/shared/provider-management";
 import { agyLoginCommands } from "@/shared/agy";
+import { formatTimeOfDay, localizeFieldHelp, localizeFieldLabel } from "@/shared/format";
 import { CredentialJsonImport } from "@/components/accounts/CredentialJsonImport";
+
+const STATUS_BADGE = { success: "good", error: "danger", muted: "muted" } as const;
 
 export function AddCredentialForm({ provider, accountId, credential, onBusyChange, onSaved }: {
   provider: ProviderMeta;
@@ -13,6 +17,7 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
   onBusyChange: (busy: boolean) => void;
   onSaved: () => Promise<void>;
 }) {
+  const { lang, t } = useI18n();
   const [fields, setFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -31,6 +36,8 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
   // A fieldless provider only needs a credentials row to be polled.
   const canEnable = !hasFields && !credential;
   const loginCommands = agyLoginCommands(accountId ?? provider.provider);
+  const label = (field: CredentialFieldMeta) => localizeFieldLabel(field.label, lang);
+  const lastSync = formatTimeOfDay(credential?.fetchedAt);
 
   useEffect(() => {
     if (Object.keys(errors).length) form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
@@ -54,7 +61,7 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
 
   async function reloadAfterSave() {
     try { await onSaved(); }
-    catch { setFeedback({ text: "操作已完成，但状态更新失败。请返回账号列表重新加载。", error: true }); }
+    catch { setFeedback({ text: t("cred.reloadFailed"), error: true }); }
   }
 
   async function submit(event: FormEvent) {
@@ -63,12 +70,12 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
     const invalid: Record<string, string> = {};
     for (const field of provider.credentialFields) {
       if (field.required && !fields[field.key]?.trim()) {
-        invalid[field.key] = `请填写 ${field.label}`;
+        invalid[field.key] = t("cred.fieldRequired", { label: label(field) });
       }
     }
     setErrors(invalid);
     if (Object.keys(invalid).length) {
-      setFeedback({ text: "请检查标出的字段。", error: true });
+      setFeedback({ text: t("cred.checkFields"), error: true });
       return;
     }
     setWorking(true);
@@ -82,20 +89,20 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
       if (!res.ok) {
         setErrors(data.fieldErrors ?? {});
         if (Object.keys(data.fieldErrors ?? {}).some((key) => extraFields.some((f) => f.key === key))) setAdvanced(true);
-        throw new Error(data.error ?? "保存失败，请重试");
+        throw new Error(data.error ?? t("cred.saveFailed"));
       }
       setFields({});
       setRevealed({});
       setAccounts([]);
       setScope("");
-      const saved = hasFields ? "凭据已保存" : "已启用查询";
+      const saved = hasFields ? t("cred.saved") : t("cred.enabledQuery");
       setFeedback(data.disabled
-        ? { text: `${saved}。此账号尚未启用，未获取用量；可在下方启用并获取用量。` }
+        ? { text: t("cred.savedDisabled", { saved }) }
         : data.result?.error
-          ? { text: `${saved}，但获取用量失败：${data.result.error}`, error: true }
-          : { text: `${saved}，已获取最新用量。` });
+          ? { text: t("cred.savedFetchFailed", { saved, error: data.result.error }), error: true }
+          : { text: t("cred.savedFetched", { saved }) });
       await reloadAfterSave();
-    } catch (e) { setFeedback({ text: e instanceof Error ? e.message : "保存失败，请重试", error: true }); }
+    } catch (e) { setFeedback({ text: e instanceof Error ? e.message : t("cred.saveFailed"), error: true }); }
     finally { setWorking(false); }
   }
 
@@ -110,17 +117,19 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
           method: "PATCH", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ accountId: accountId ?? provider.provider, enabled: true }),
         });
-        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "启用失败，请重试");
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? t("cred.enableFailed"));
         enabled = true;
       }
       const res = await fetch("/api/refresh", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accountId: accountId ?? provider.provider }),
       });
       const data = await res.json();
-      if (!res.ok || data.result?.error) throw new Error(data.error ?? data.result?.error ?? "获取失败，请重试");
-      setFeedback({ text: enable ? "账号已启用，已获取最新用量。" : "已获取最新用量。" });
+      if (!res.ok || data.result?.error) throw new Error(data.error ?? data.result?.error ?? t("cred.fetchFailed"));
+      setFeedback({ text: enable ? t("cred.fetchedEnabled") : t("cred.fetched") });
     } catch (e) {
-      setFeedback({ text: `${enabled ? "账号已启用，但获取用量失败：" : ""}${e instanceof Error ? e.message : "获取失败，请重试"}`, error: true });
+      const error = e instanceof Error ? e.message : t("cred.fetchFailed");
+      // Keep the whole sentence in one message so each language controls its own word order.
+      setFeedback({ text: enabled ? t("cred.enabledFetchFailed", { error }) : error, error: true });
     } finally {
       await reloadAfterSave();
       setWorking(false);
@@ -132,87 +141,107 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
     setRevealed({});
     setAdvanced(true);
     setErrors({});
-    setFeedback({ text: "已读取账户凭据，请检查后保存。" });
+    setFeedback({ text: t("cred.imported") });
   }
 
   function renderField(field: CredentialFieldMeta) {
     const id = `credential-${field.key}`;
     const configured = !!credential?.configuredKeys.includes(field.key);
     return (
-      <div className="credential-field" key={field.key}>
-        <div className="credential-field-label"><label className="flabel" htmlFor={id}>{field.label}{field.required && <span className="credential-required">必填</span>}</label>
-        {configured && <span className="credential-saved">已配置</span>}</div>
-        <div className="credential-input-row">
-          <input id={id} name={field.key} className="field" type={field.secret && !revealed[field.key] ? "password" : "text"}
+      <div className="field-block" key={field.key}>
+        <div className="field-label-row mono">
+          <label className="field-label" htmlFor={id}>{label(field)}{field.required && <span className="field-required">{t("cred.required")}</span>}</label>
+          {configured && <span className="field-configured">{t("cred.configured")}</span>}
+        </div>
+        <div className="input-row">
+          <input id={id} name={field.key} className="input mono" type={field.secret && !revealed[field.key] ? "password" : "text"}
             placeholder={field.placeholder}
             value={fields[field.key] ?? ""} disabled={busy} autoComplete="off" spellCheck={false}
             required={field.required} aria-invalid={!!errors[field.key]}
             aria-describedby={`${id}-help${errors[field.key] ? ` ${id}-error` : ""}`}
             onChange={(event) => changeField(field.key, event.target.value)} />
-          {field.secret && <button type="button" className="credential-reveal" disabled={busy}
-            aria-label={`${revealed[field.key] ? "隐藏" : "显示"} ${field.label}`} aria-pressed={!!revealed[field.key]}
-            onClick={() => setRevealed((previous) => ({ ...previous, [field.key]: !previous[field.key] }))}>{revealed[field.key] ? "隐藏" : "显示"}</button>}
+          {field.secret && <button type="button" className="btn btn-input mono" disabled={busy}
+            aria-label={revealed[field.key] ? t("cred.hideLabel", { label: label(field) }) : t("cred.showLabel", { label: label(field) })} aria-pressed={!!revealed[field.key]}
+            onClick={() => setRevealed((previous) => ({ ...previous, [field.key]: !previous[field.key] }))}>{revealed[field.key] ? t("cred.hide") : t("cred.show")}</button>}
         </div>
-        <p className="fhelp" id={`${id}-help`}>{field.help ?? (field.required ? "必填项。" : "可选项。")}</p>
-        {errors[field.key] && <p className="credential-error" id={`${id}-error`}>{errors[field.key]}</p>}
+        <p className="field-help" id={`${id}-help`}>{field.help ? localizeFieldHelp(field.help, lang) : (field.required ? t("cred.requiredHelp") : t("cred.optionalHelp"))}</p>
+        {errors[field.key] && <p className="field-error" id={`${id}-error`}>{errors[field.key]}</p>}
       </div>
     );
   }
 
   return (
-    <form ref={form} className="credential-form" onSubmit={submit} noValidate aria-label={`${provider.label} 凭据`}>
-      <section className="credential-status" aria-label="账号状态">
-        <div className="credential-status-heading"><strong>{provider.enabled ? "账号已启用" : "账号已停用"}</strong><span className={`management-badge ${status.tone}`}><span className={`management-status-dot ${status.tone}`} aria-hidden="true" />{status.label}</span></div>
-        <p className="management-help">{credential?.fetchedAt ? `最近获取：${new Date(credential.fetchedAt).toLocaleString("zh-CN")}` : "尚未获取用量。"}</p>
-        {credential?.fetchError && <p className="credential-error">上次获取失败：{credential.fetchError}</p>}
-        {!provider.enabled && <p className="management-help">停用期间仅保存凭据，不会获取用量。启用后才会恢复显示和刷新。</p>}
+    <form ref={form} className="credential-form" onSubmit={submit} noValidate aria-label={t("cred.formLabel", { name: provider.label })}>
+      <section className="status-strip" aria-label={t("cred.formLabel", { name: provider.label })}>
+        <div className="status-strip-main">
+          <span className={`badge ${STATUS_BADGE[status.tone]}`}>{t(`status.${status.key}`)}</span>
+          <span className={`status-state mono${provider.enabled ? "" : " off"}`}>{provider.enabled ? t("cred.enabled") : t("cred.disabled")}</span>
+        </div>
+        <div className="status-strip-side">
+          <span className="mono">{lastSync ? t("cred.lastSync", { time: lastSync }) : t("cred.never")}</span>
+          {credential && <button type="button" className="btn mono" disabled={busy} onClick={() => fetchUsage(!provider.enabled)}>{provider.enabled ? t("cred.refetch") : t("cred.enableFetch")}</button>}
+        </div>
       </section>
+      {credential?.fetchError && <p className="alert danger mono" role="alert">{t("cred.lastError", { error: credential.fetchError })}</p>}
+      {!provider.enabled && <p className="form-note">{t("cred.disabledNote")}</p>}
       {(provider.provider === "codex" || provider.provider === "codex2" || provider.provider === "claude") &&
         <CredentialJsonImport provider={provider.provider} busy={busy} onBusyChange={setWorking}
           onImported={applyImport} />}
-      {provider.provider === "grok" && <section className="credential-import">
-        <label className="flabel" htmlFor="grok-auth-file">导入 Grok auth.json</label>
-        <input id="grok-auth-file" className="field" type="file" accept=".json,application/json" disabled={busy} aria-describedby="grok-import-help"
-          onChange={async (event) => {
-            const input = event.currentTarget, file = input.files?.[0];
-            if (!file) return;
-            setWorking(true);
-            try {
-              if (file.size > 1024 * 1024) throw new Error("凭据文件过大，请选择 ~/.grok/auth.json");
-              const imported = parseGrokAuthFile(await file.text());
-              const single = imported.length === 1 ? imported[0] : undefined;
-              setAccounts(imported);
-              setScope(single?.scope ?? "");
-              if (single) applyImport(single.fields);
-              else setFeedback({ text: "已找到多个账户，请选择要导入的账户。" });
-            } catch (e) { setFeedback({ text: e instanceof Error ? e.message : "导入失败，请重新选择文件", error: true }); }
-            finally { input.value = ""; setWorking(false); }
-          }} />
-        <p className="fhelp" id="grok-import-help">先运行 grok login，再选择 ~/.grok/auth.json。文件在浏览器内解析，仅提交所选账户的凭据。</p>
-        {accounts.length > 1 && <><label className="flabel" htmlFor="grok-account">选择 Grok 账户</label><select id="grok-account" className="field" value={scope} disabled={busy}
-          onChange={(event) => { setScope(event.target.value); const account = accounts.find((a) => a.scope === event.target.value); if (account) applyImport(account.fields); }}>
-          <option value="">请选择账户</option>{accounts.map((account) => <option key={account.scope} value={account.scope}>{account.label}</option>)}
-        </select></>}
-      </section>}
-      {provider.provider === "agy" && <section className="credential-import">
-        <h3 className="flabel">在服务器上登录 agy</h3>
-        <p className="fhelp">此账号通过服务器上的 agy CLI 查询额度，不需要在这里填写凭据。首次使用或提示登录失效时，在服务器终端运行下面的命令，按提示在浏览器登录 Google 账号并粘贴授权码；登录成功后输入 /exit 退出 agy，再点击下方按钮获取用量。</p>
-        <p className="fhelp">Docker 部署：<code>{loginCommands.docker}</code></p>
-        <p className="fhelp">直接部署（在仓库根目录运行）：<code>{loginCommands.local}</code></p>
-      </section>}
-      {hasFields && <section className="credential-fields-section" aria-labelledby="credential-fields-title"><div className="credential-section-heading"><h3 id="credential-fields-title">账户凭据</h3><p className="management-help">凭据在服务端加密存储，保存后不会返回前端。</p>{credential && <p className="management-help">重新保存会覆盖现有凭据并清除历史用量。请填写完整凭据，可选项留空会清除旧值。</p>}</div>{mainFields.map(renderField)}</section>}
-      {extraFields.length > 0 && <details className="credential-advanced" open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
-        <summary><span>可选设置<span className="credential-advanced-hint">{extraFields.some((field) => field.key === "refreshToken") ? "自动续期与其他选项" : extraFields.map((field) => field.label.split("（")[0]).join("、")}</span></span><span className="credential-advanced-count">{extraFields.length} 项</span></summary>
-        {extraFields.map(renderField)}
-      </details>}
-      {feedback && <p ref={feedbackRef} className={`management-feedback${feedback.error ? " error" : ""}`} role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
-      <div className="credential-footer">
-        <div className="credential-footer-actions">
-        {credential && <button type="button" className="btn-ghost" disabled={busy} onClick={() => fetchUsage(!provider.enabled)}>{provider.enabled ? "重新获取用量" : "启用并获取用量"}</button>}
-        {hasFields && <button type="submit" className="btn-primary" disabled={busy || (accounts.length > 1 && !scope)}>{busy ? "处理中…" : provider.enabled ? "保存并获取用量" : "保存凭据"}</button>}
-        {canEnable && <button type="submit" className="btn-primary" disabled={busy}>{busy ? "处理中…" : "启用并获取用量"}</button>}
+      {provider.provider === "grok" && <section className="import-box">
+        <div className="field-block">
+          <label className="field-label mono" htmlFor="grok-auth-file">{t("cred.grokImport")}</label>
+          <input id="grok-auth-file" className="input input-file" type="file" accept=".json,application/json" disabled={busy} aria-describedby="grok-import-help"
+            onChange={async (event) => {
+              const input = event.currentTarget, file = input.files?.[0];
+              if (!file) return;
+              setWorking(true);
+              try {
+                if (file.size > 1024 * 1024) throw new Error(t("cred.grokTooLarge"));
+                const imported = parseGrokAuthFile(await file.text());
+                const single = imported.length === 1 ? imported[0] : undefined;
+                setAccounts(imported);
+                setScope(single?.scope ?? "");
+                if (single) applyImport(single.fields);
+                else setFeedback({ text: t("cred.grokMulti") });
+              } catch (e) { setFeedback({ text: e instanceof Error ? e.message : t("cred.importFailed"), error: true }); }
+              finally { input.value = ""; setWorking(false); }
+            }} />
+          <p className="field-help" id="grok-import-help">{t("cred.grokHelp")}</p>
         </div>
-      </div>
+        {accounts.length > 1 && <div className="field-block"><label className="field-label mono" htmlFor="grok-account">{t("cred.grokPick")}</label><select id="grok-account" className="input select" value={scope} disabled={busy}
+          onChange={(event) => { setScope(event.target.value); const account = accounts.find((a) => a.scope === event.target.value); if (account) applyImport(account.fields); }}>
+          <option value="">{t("cred.grokPickPlaceholder")}</option>{accounts.map((account) => <option key={account.scope} value={account.scope}>{account.label}</option>)}
+        </select></div>}
+      </section>}
+      {provider.provider === "agy" && <section className="cli-box">
+        <h3 className="mono">SERVER CLI AUTH :: AGY</h3>
+        <p className="cli-lead">{t("cred.agyTitle")}</p>
+        <p>{t("cred.agyHelp")}</p>
+        <p className="cli-label">{t("cred.agyDocker")}</p>
+        <code>{loginCommands.docker}</code>
+        <p className="cli-label">{t("cred.agyLocal")}</p>
+        <code>{loginCommands.local}</code>
+      </section>}
+      {hasFields && <section className="fields-section" aria-labelledby="credential-fields-title">
+        <div className="section-head">
+          <h3 id="credential-fields-title" className="mono">{t("cred.fieldsTitle")}</h3>
+          <p>{t("cred.encryptedNote")}</p>
+          {credential && <p>{t("cred.replaceNote")}</p>}
+        </div>
+        {mainFields.map(renderField)}
+      </section>}
+      {extraFields.length > 0 && <details className="advanced" open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
+        <summary className="mono">
+          <span>{t("cred.advanced")}<span className="advanced-hint">{extraFields.some((field) => field.key === "refreshToken") ? t("cred.advancedRenew") : extraFields.map((field) => label(field).split(/[（(]/)[0]?.trim()).join(" · ")}</span></span>
+          <span className="advanced-count">{t("cred.advancedCount", { count: extraFields.length })}</span>
+        </summary>
+        <div className="advanced-body">{extraFields.map(renderField)}</div>
+      </details>}
+      {feedback && <p ref={feedbackRef} className={`feedback${feedback.error ? " error" : ""}`} role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
+      {(hasFields || canEnable) && <div className="form-foot">
+        {hasFields && <button type="submit" className="btn-primary" disabled={busy || (accounts.length > 1 && !scope)}>{busy ? t("cred.processing") : provider.enabled ? t("cred.saveFetch") : t("cred.save")}</button>}
+        {canEnable && <button type="submit" className="btn-primary" disabled={busy}>{busy ? t("cred.processing") : t("cred.enableFetch")}</button>}
+      </div>}
     </form>
   );
 }

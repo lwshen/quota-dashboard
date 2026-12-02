@@ -6,6 +6,8 @@ export interface ProviderMeta {
   provider: string;
   label: string;
   enabled: boolean;
+  /** Brand colour from the provider descriptor; drives the 3px accent strip. */
+  accentColor?: string | null;
   credentialFields: CredentialFieldMeta[];
 }
 
@@ -27,9 +29,12 @@ export interface AccountMeta {
   createdAt: string;
 }
 
-export function credentialStatus(credential?: CredentialMeta) {
-  if (!credential) return { label: "待配置", tone: "muted" };
-  if (credential.fetchError) return { label: "获取失败", tone: "error" };
-  if (credential.fetchedAt) return { label: "已获取用量", tone: "success" };
-  return { label: "待获取用量", tone: "muted" };
+export type CredentialStatusKey = "unconfigured" | "error" | "fetched" | "waiting";
+
+/** Credential state as a dictionary key (`status.<key>`) plus a tone for colour. */
+export function credentialStatus(credential?: CredentialMeta): { key: CredentialStatusKey; tone: "muted" | "error" | "success" } {
+  if (!credential) return { key: "unconfigured", tone: "muted" };
+  if (credential.fetchError) return { key: "error", tone: "error" };
+  if (credential.fetchedAt) return { key: "fetched", tone: "success" };
+  return { key: "waiting", tone: "muted" };
 }

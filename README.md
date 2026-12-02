@@ -4,13 +4,15 @@
 
 A self-hosted dashboard for AI subscriptions and API accounts. Track quota windows and balances across multiple accounts, inspect usage history, and get quota and account-health alerts in Feishu. The server collects usage and stores snapshots in SQLite.
 
-![Dashboard showing quota windows for four accounts across two groups](./docs/screenshots/dashboard.png)
+![Dashboard matrix showing six accounts in two groups with segmented quota meters, a prepaid balance and a rate-limited account](./docs/screenshots/dashboard.png)
 
 All screenshots use mock accounts and usage data.
 
+The interface is available in English and Simplified Chinese. It follows the browser language by default; use the **AUTO | 中文 | EN** switch in the header or any dialog to pin a language.
+
 ## Run locally
 
-Use Node.js 22 (see [`.nvmrc`](./.nvmrc)) and pnpm 11.9.0 (pinned in [`package.json`](./package.json)). Run these commands from the repository root.
+Use Node.js 26 (see [`.nvmrc`](./.nvmrc)) and pnpm 11.9.0 (pinned in [`package.json`](./package.json)). Run these commands from the repository root.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -22,7 +24,7 @@ Open `http://localhost:3000`. The setup script generates `apps/web/.env` with an
 
 ## Add accounts
 
-Open **账号管理** (Accounts) → **新增账号** (Add account). Choose a provider, enter an alias, optionally assign a group, then configure credentials. Any provider can have multiple accounts.
+Open **ACCOUNTS** → **+ ADD ACCOUNT**. Choose a provider card, enter an alias, optionally assign a group, then configure credentials. Any provider can have multiple accounts.
 
 | Provider    | Credential                                                                       | Usage shown                                                                       |
 | ----------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
@@ -38,15 +40,15 @@ Open **账号管理** (Accounts) → **新增账号** (Add account). Choose a pr
 
 **OAuth renewal.** Supply a refresh token to enable automatic renewal for Claude and Codex. Grok also needs the client ID. Use a separate login session for the dashboard when enabling renewal, since the dashboard and a local CLI can otherwise rotate the same token. After a permanent renewal failure, sign in again and replace the credentials.
 
-**Manage accounts.** Renaming, regrouping, and disabling preserve credentials and history. Disabled accounts are hidden and skipped by automatic polling. Saving credentials through the UI replaces the entire set, clears omitted optional fields and old usage history, and fetches immediately for enabled accounts. Use **重新获取用量** (Fetch usage again) to retry without replacing credentials. To resume a disabled account, choose **启用并获取用量** (Enable and fetch usage). Deleting an account also removes its data.
+**Manage accounts.** Renaming, regrouping, and disabling preserve credentials and history. Disabled accounts are hidden and skipped by automatic polling. Saving credentials through the UI replaces the entire set, clears omitted optional fields and old usage history, and fetches immediately for enabled accounts. Use **REFETCH USAGE** to retry without replacing credentials. To resume a disabled account, choose **ENABLE & FETCH USAGE**. Deleting an account also removes its data.
 
 Existing installations automatically migrate legacy slots, including `codex` and `codex2`, to accounts while preserving credentials, history, and enabled states.
 
-![Account management with group and status filters, plus controls to enable or disable accounts](./docs/screenshots/account-management.png)
+![Accounts console with the account list and on/off switches on the left and the selected Codex account’s alias, credential import and credential fields on the right](./docs/screenshots/account-management.png)
 
 ## View usage and history
 
-Choose **历史曲线** (History) on a card to view the past 24 hours, 7 days, or 30 days. Choose a quota window to see its latest, minimum, and maximum recorded usage. Markers show detected resets, and gaps indicate unknown usage or missing samples. Chart times use the browser’s timezone.
+Choose **HISTORY** on an account row to view the past 24 hours, 7 days, or 30 days. Choose a quota window to see its latest, minimum, and maximum recorded usage. Square markers show detected resets, dashed lines mark the 70% and 90% thresholds, and gaps indicate unknown usage or missing samples. Chart times use the browser’s timezone.
 
 ![Codex usage history showing four quota resets and a gap in sampling](./docs/screenshots/usage-history.png)
 
@@ -123,7 +125,7 @@ docker exec -it quota-dashboard node scripts/agy-login.mjs YOUR_ACCOUNT_ID
 node scripts/agy-login.mjs YOUR_ACCOUNT_ID
 ```
 
-Follow the CLI prompt to sign in with Google and paste the authorization code into the same terminal. Exit agy with `/exit`, then click **重新获取用量** in account settings. Repeat this login if the session expires.
+Follow the CLI prompt to sign in with Google and paste the authorization code into the same terminal. Exit agy with `/exit`, then click **REFETCH USAGE** (or **ENABLE & FETCH USAGE** for a new account) in the accounts console. Repeat this login if the session expires.
 
 Docker keeps login files on the data volume under `/app/apps/web/data/agy/`. A standalone install defaults to an `agy` directory next to the database. If you set `AGY_HOME_DIR`, use the same absolute path for both the server and the login script. agy stores each account’s OAuth token in a plaintext file under its own directory. Protect the data volume and any backups.
 

@@ -1,13 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatClock } from "@/shared/format";
 import { useOnEscape } from "@/client/hooks";
+import { useI18n } from "@/client/i18n";
 import { BrandMark } from "@/components/layout/BrandMark";
+import { LangSwitch } from "@/components/layout/LangSwitch";
 
 export function Header({
   now,
   authed,
+  sessionKnown,
   refreshing,
   onOpenLogin,
   onRefresh,
@@ -17,6 +20,8 @@ export function Header({
 }: {
   now: number;
   authed: boolean;
+  /** False until /api/session answered; guest-only chrome waits for it. */
+  sessionKnown: boolean;
   refreshing: boolean;
   onOpenLogin: () => void;
   onRefresh: () => void;
@@ -24,15 +29,16 @@ export function Header({
   onOpenLocalUsage: () => void;
   onLogout: () => void;
 }) {
-  // Initialize from the attribute the no-flash script already applied to <html>, so the
-  // toggle label is correct on first client render (server renders the "dark" default;
-  // suppressHydrationWarning on the button covers the intentional client/server difference).
-  const [theme, setTheme] = useState<"dark" | "light">(() =>
-    typeof document !== "undefined" && document.documentElement.dataset.theme === "light" ? "light" : "dark",
-  );
+  const { pref, t } = useI18n();
+  // The no-flash script in layout.tsx sets data-theme before hydration, but the server
+  // always renders "dark". Start from that and sync after mount so the label gets patched.
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [menuOpen, setMenuOpen] = useState(false);
 
   useOnEscape(() => setMenuOpen(false));
+  useEffect(() => {
+    setTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
+  }, []);
 
   function toggleTheme() {
     setTheme((prev) => {
@@ -48,78 +54,56 @@ export function Header({
   }
 
   return (
-    <div className="hdr">
-      <div className="row" style={{ gap: 13 }}>
+    <header className="hdr">
+      <div className="hdr-brand">
         <BrandMark />
-        <div>
-          <div className="h-title">Quota Dashboard</div>
-          <div className="h-sub">AI 服务商配额 · 用量看板</div>
-        </div>
+        <h1 className="hdr-title mono" title={t("header.subtitle")}>QUOTA // TELEMETRY</h1>
+        {authed ? (
+          <span className="hdr-live mono" aria-label={t("header.live")}>LIVE {formatClock(now)}</span>
+        ) : sessionKnown ? (
+          <span className="hdr-guest mono">{t("guest.tag")}</span>
+        ) : null}
+        <span className="hdr-meta mono">{t(pref === "auto" ? "lang.metaAuto" : "lang.metaPinned")}</span>
       </div>
-      <div className="ctl">
-        <span className="live">
-          <span className="livedot" />
-          <span className="mono">{formatClock(now)}</span>
-        </span>
-        <button type="button" className="tgl" onClick={toggleTheme} suppressHydrationWarning>
-          ◐ {theme === "dark" ? "Light" : "Dark"}
+
+      <div className="hdr-ctl">
+        <LangSwitch />
+        <button type="button" className="btn mono" onClick={toggleTheme} title={t("header.themeLabel")}>
+          {theme === "dark" ? t("header.themeToLight") : t("header.themeToDark")}
         </button>
-        {authed && (
+        {authed ? (
           <>
-            <button type="button" className="tgl" onClick={onOpenLocalUsage}>本地用量</button>
-            <button type="button" className="tgl" onClick={onManageProviders}>账号管理</button>
-          </>
-        )}
-        <div style={{ position: "relative" }}>
-          {authed ? (
-            <>
-              <button type="button" className="userchip" onClick={() => setMenuOpen((o) => !o)}>
-                <span className="avatar">A</span>
-                <span className="uemail">Admin</span>
-                <span style={{ color: "var(--faint)", fontSize: 10 }}>▾</span>
+            <button type="button" className="btn mono" disabled={refreshing} onClick={onRefresh} title={t("header.refreshLabel")}>
+              {refreshing ? t("header.refreshing") : t("header.refresh")}
+            </button>
+            <button type="button" className="btn mono" onClick={onOpenLocalUsage}>{t("header.localUsage")}</button>
+            <button type="button" className="btn btn-accent mono" onClick={onManageProviders}>{t("header.accounts")}</button>
+            <div className="menu-anchor">
+              <button type="button" className="btn mono" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>
+                {t("header.admin")} <span className="caret" aria-hidden="true">▾</span>
               </button>
               {menuOpen ? (
                 <>
-                  <div onClick={() => setMenuOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 30 }} />
-                  <div className="menu">
-                    <div className="menu-h">
-                      <div style={{ fontSize: 12.5, fontWeight: 600 }}>已登录 · Admin</div>
-                      <div style={{ fontSize: 11, color: "var(--faint)", marginTop: 2 }}>管理员 · Administrator</div>
-                    </div>
-                    <button
-                      type="button"
-                      className="menu-item"
-                      disabled={refreshing}
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onRefresh();
-                      }}
-                    >
-                      <span className="mi-icon">↻</span>
-                      {refreshing ? "刷新中… · refreshing" : "刷新数据 · Refresh"}
+                  <div className="menu-scrim" onClick={() => setMenuOpen(false)} />
+                  <div className="menu" role="menu">
+                    <div className="menu-h mono">{t("header.signedIn")}</div>
+                    <button type="button" role="menuitem" className="menu-item" disabled={refreshing}
+                      onClick={() => { setMenuOpen(false); onRefresh(); }}>
+                      {t("header.refreshLabel")}
                     </button>
-                    <button
-                      type="button"
-                      className="menu-item"
-                      style={{ color: "var(--danger)" }}
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onLogout();
-                      }}
-                    >
-                      <span>⏻</span>退出登录 · Sign out
+                    <button type="button" role="menuitem" className="menu-item danger"
+                      onClick={() => { setMenuOpen(false); onLogout(); }}>
+                      {t("header.signOut")}
                     </button>
                   </div>
                 </>
               ) : null}
-            </>
-          ) : (
-            <button type="button" className="login" onClick={onOpenLogin}>
-              登录
-            </button>
-          )}
-        </div>
+            </div>
+          </>
+        ) : sessionKnown ? (
+          <button type="button" className="btn btn-accent mono" onClick={onOpenLogin}>{t("header.signIn")}</button>
+        ) : null}
       </div>
-    </div>
+    </header>
   );
 }
