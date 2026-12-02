@@ -10,12 +10,12 @@ import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ProviderSettings } from "@/components/accounts/ProviderSettings";
 import { useI18n } from "@/client/i18n";
 import { deriveCardState } from "@/shared/card-state";
-import type { BadgeTone } from "@/shared/format";
+import { localizeTitle, splitLabel, type BadgeTone } from "@/shared/format";
 
 const UsageHistoryDialog = dynamic(() => import("@/components/dashboard/UsageHistoryDialog").then((module) => module.UsageHistoryDialog));
 
 export default function Home() {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [views, setViews] = useState<ProviderView[]>([]);
   const [usageLoaded, setUsageLoaded] = useState(false);
   const [authed, setAuthed] = useState(false);
@@ -169,7 +169,8 @@ export default function Home() {
 
       {selectedHistoryProvider && (
         <UsageHistoryDialog key={selectedHistoryProvider.accountId} accountId={selectedHistoryProvider.accountId!}
-          label={`${selectedHistoryProvider.alias} · ${selectedHistoryProvider.label}`}
+          title={selectedHistoryProvider.alias ?? selectedHistoryProvider.label}
+          subtitle={(({ name, tag }) => (tag ? `${name} · ${localizeTitle(tag, lang)}` : name))(splitLabel(selectedHistoryProvider.label))}
           authed={authed} onClose={() => setHistoryProvider(null)} />
       )}
 

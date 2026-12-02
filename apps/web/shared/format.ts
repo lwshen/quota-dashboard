@@ -134,7 +134,7 @@ const TITLE_FRAGMENTS_EN: [RegExp, string][] = [
   [/5小时窗口/g, "5h window"], [/7天窗口/g, "7d window"], [/主窗口/g, "Primary window"], [/次窗口/g, "Secondary window"],
   [/模型窗口/g, "Model window"], [/周用量/g, "Weekly usage"], [/月用量/g, "Monthly usage"], [/月总用量/g, "Monthly total"],
   [/额度用量/g, "Credits usage"], [/(\d+)小时速率/g, "$1h rate limit"], [/(\d+)分钟速率/g, "$1m rate limit"], [/速率/g, "Rate limit"],
-  [/5小时/g, "5h"], [/每周/g, "Weekly"], [/订阅/g, "plan"], [/中转余额/g, "Gateway balance"], [/周期已用/g, "Period used"], [/余额/g, "Balance"], [/额度/g, "Credits"],
+  [/5小时/g, "5h"], [/每周/g, "Weekly"], [/订阅/g, "plan"], [/中转余额/g, "Gateway balance"], [/周期已用/g, "Period used"], [/月度额度/g, "Monthly credits"], [/已用/g, "used"], [/余额/g, "Balance"], [/额度/g, "Credits"],
 ];
 
 /** Display-time English for window / series titles that adapters emit in Chinese. */
