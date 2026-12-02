@@ -22,16 +22,10 @@ function browserLang(): Lang | null {
 }
 
 function persist(pref: LangPref) {
-  // The cookie lets the server render the chosen language on first paint (no flash);
-  // localStorage mirrors it for client-only reads. "auto" clears both overrides.
+  // The cookie is the only store: the server reads it to render the chosen language on
+  // first paint (no flash), and the client starts from the server's value. "auto" clears it.
   const maxAge = pref === "auto" ? 0 : 60 * 60 * 24 * 365;
   document.cookie = `${LANG_STORAGE_KEY}=${pref === "auto" ? "" : pref}; path=/; max-age=${maxAge}; samesite=lax`;
-  try {
-    if (pref === "auto") localStorage.removeItem(LANG_STORAGE_KEY);
-    else localStorage.setItem(LANG_STORAGE_KEY, pref);
-  } catch {
-    // storage can be unavailable (private mode); the cookie still applies
-  }
 }
 
 export function I18nProvider({ initialPref, initialLang, children }: {

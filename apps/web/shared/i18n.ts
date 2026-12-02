@@ -5,7 +5,7 @@
 export type Lang = "zh" | "en";
 export type LangPref = "auto" | Lang;
 
-/** Cookie (read by the server for a flash-free first paint) and localStorage mirror. */
+/** Cookie holding an explicit language choice; the server reads it for a flash-free first paint. */
 export const LANG_STORAGE_KEY = "qd-lang";
 
 export function isLang(value: unknown): value is Lang {
@@ -267,7 +267,7 @@ const zh = {
   "cred.fetchFailed": "获取失败，请重试",
   "cred.fetchedEnabled": "账号已启用，已获取最新用量。",
   "cred.fetched": "已获取最新用量。",
-  "cred.enabledFetchFailed": "账号已启用，但获取用量失败：",
+  "cred.enabledFetchFailed": "账号已启用，但获取用量失败：{error}",
   "cred.reloadFailed": "操作已完成，但状态更新失败。请重新加载账号列表。",
   "cred.imported": "已读取账户凭据，请检查后保存。",
   "cred.advanced": "可选设置",
@@ -518,7 +518,7 @@ const en: Record<MessageKey, string> = {
   "cred.fetchFailed": "Fetching failed. Please retry.",
   "cred.fetchedEnabled": "Account enabled; latest usage fetched.",
   "cred.fetched": "Latest usage fetched.",
-  "cred.enabledFetchFailed": "Account enabled, but fetching usage failed: ",
+  "cred.enabledFetchFailed": "Account enabled, but fetching usage failed: {error}",
   "cred.reloadFailed": "Done, but the status could not be refreshed. Please reload the account list.",
   "cred.imported": "Credentials read. Review them, then save.",
   "cred.advanced": "OPTIONAL SETTINGS",
