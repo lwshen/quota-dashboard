@@ -175,7 +175,8 @@ export default function Home() {
 
       {showLogin && <LoginModal onClose={() => setShowLogin(false)} onSuccess={onLoginSuccess} />}
 
-      {authed && showLocalUsage && <LocalUsageDialog onClose={() => setShowLocalUsage(false)} />}
+      {authed && showLocalUsage && <LocalUsageDialog onClose={() => setShowLocalUsage(false)}
+        onSignIn={() => { setShowLocalUsage(false); setShowLogin(true); }} />}
 
       {selectedHistoryProvider && (
         <UsageHistoryDialog key={selectedHistoryProvider.accountId} accountId={selectedHistoryProvider.accountId!}

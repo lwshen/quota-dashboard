@@ -114,3 +114,46 @@ test("the device token authorizes only the upload endpoint", async (t) => {
   assert.equal((await middleware(new NextRequest(`${url}/upload`, { headers }))).status, 401);
   assert.equal((await middleware(new NextRequest(`${url}/upload`, { headers, method: "POST" }))).status, 200);
 });
+
+test("today's bounds cover the whole day so future hours render as upcoming", () => {
+  const { buildLocalUsageBounds, MINUTE_MS } = createWebLoader().load("shared/local-usage");
+  const now = new Date(2026, 11, 1, 15, 42);
+  const bounds = buildLocalUsageBounds("today", now);
+  assert.equal(bounds.length, 25);
+  assert.equal(bounds[0] * MINUTE_MS, new Date(2026, 11, 1).getTime());
+  assert.equal(bounds.at(-1) - bounds[0], 24 * 60);
+  assert.equal(buildLocalUsageBounds("7d", now).length, 8);
+});
+
+test("the local usage chart separates future, gap, zero, partial and peak buckets", () => {
+  const { buildLocalUsageChart, compactTokens, niceAxisTop, MINUTE_MS } = createWebLoader().load("shared/local-usage");
+  const start = 30_000_000;
+  const bounds = [0, 1, 2, 3, 4, 5].map((hour) => start + hour * 60);
+  const tokens = (total) => ({ input: total / 2, output: 0, cacheWrite: 0, cacheRead: total / 2, total });
+  const points = [
+    { minute: bounds[0], tokens: tokens(1200), partial: false },
+    { minute: bounds[1], tokens: null, partial: true },
+    { minute: bounds[2], tokens: tokens(0), partial: false },
+    { minute: bounds[3], tokens: tokens(400), partial: true },
+    { minute: bounds[4], tokens: null, partial: true },
+  ];
+  // "now" falls inside the fourth bucket; the fifth has not started.
+  const now = (bounds[3] + 30) * MINUTE_MS;
+  const chart = buildLocalUsageChart(points, bounds, "total", now);
+  assert.deepEqual(chart.columns.map((column) => [column.state, column.value, column.partial, column.current]), [
+    ["value", 1200, false, false],
+    ["gap", null, false, false],
+    ["zero", 0, false, false],
+    ["value", 400, true, true],
+    ["future", null, false, false],
+  ]);
+  assert.equal(chart.total, 1600);
+  assert.equal(chart.peakIndex, 0);
+  assert.equal(chart.axisTop, 2000);
+  assert.equal(chart.hasData, true);
+  assert.equal(buildLocalUsageChart(points, bounds, "output", now).peakIndex, -1);
+  assert.equal(buildLocalUsageChart([points[1], points[4]], bounds, "total", now).hasData, false);
+
+  assert.deepEqual([999, 118_000, 3_124_880, 26_800_000, 2_500_000_000].map(compactTokens), ["999", "118K", "3.1M", "27M", "2.5B"]);
+  assert.deepEqual([0, 9_034_880, 26_800_000].map(niceAxisTop), [2, 10_000_000, 40_000_000]);
+});

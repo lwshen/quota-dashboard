@@ -1,74 +1,102 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useModalDialog } from "@/client/hooks";
+import { useI18n } from "@/client/i18n";
+import { LangSwitch } from "@/components/layout/LangSwitch";
+import { intlLocale, type MessageKey } from "@/shared/i18n";
 import {
-  buildLocalUsageBounds, LOCAL_USAGE_IMPORT_LIMIT, LOCAL_USAGE_TOOLS, MINUTE_MS,
-  type LocalUsageRange, type LocalUsageTool, type LocalUsageTrend, type TokenCounts,
+  buildLocalUsageBounds, buildLocalUsageChart, compactTokens, LOCAL_USAGE_IMPORT_LIMIT, LOCAL_USAGE_TOOLS, MINUTE_MS,
+  type LocalUsageColumn, type LocalUsageMetric, type LocalUsageRange, type LocalUsageTool, type LocalUsageTrend,
 } from "@/shared/local-usage";
 
-const RANGES: { value: LocalUsageRange; label: string }[] = [
-  { value: "today", label: "今天" }, { value: "7d", label: "近 7 天" }, { value: "30d", label: "近 30 天" },
+const RANGES: LocalUsageRange[] = ["today", "7d", "30d"];
+const METRICS: { id: LocalUsageMetric; label: string }[] = [
+  { id: "total", label: "TOTAL" }, { id: "input", label: "INPUT" }, { id: "output", label: "OUTPUT" },
+  { id: "cacheWrite", label: "CACHE_W" }, { id: "cacheRead", label: "CACHE_R" },
 ];
-const METRICS: Record<keyof TokenCounts, string> = {
-  total: "总 Token", input: "非缓存输入", output: "输出", cacheWrite: "缓存写入", cacheRead: "缓存读取",
-};
-const formatNumber = new Intl.NumberFormat("zh-CN").format;
-const compactNumber = new Intl.NumberFormat("zh-CN", { notation: "compact", maximumFractionDigits: 1 }).format;
+// Every n-th bucket gets an axis label: 00/03/06… hours, every day for 7 days, every 5th day for 30.
+const TICK_EVERY: Record<LocalUsageRange, number> = { today: 3, "7d": 1, "30d": 5 };
+const REFRESH_MS = 30_000;
 
-function formatBucket(minute: number, range: LocalUsageRange, detailed = false): string {
-  const date = new Date(minute * MINUTE_MS);
-  return date.toLocaleString("zh-CN", range === "today"
-    ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...(detailed ? { timeZoneName: "shortOffset" } : {}) }
-    : { month: "numeric", day: "numeric" });
+type Feedback = { key: MessageKey; vars?: Record<string, string>; error?: boolean };
+type LoadError = "lu.errorLoad" | "lu.errorExpired";
+
+const pad = (value: number) => String(value).padStart(2, "0");
+const dateKey = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+const clock = (date: Date) => `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+
+/** "UTC+8", "UTC-3:30": the browser offset the buckets are cut in. */
+function utcOffset(date: Date): string {
+  const minutes = -date.getTimezoneOffset();
+  const abs = Math.abs(minutes);
+  return `UTC${minutes < 0 ? "-" : "+"}${Math.floor(abs / 60)}${abs % 60 ? `:${pad(abs % 60)}` : ""}`;
 }
 
-export function LocalUsageDialog({ onClose }: { onClose: () => void }) {
+/** Map the import endpoint's status (its error text is Chinese-only) to a localized message. */
+function importErrorKey(status: number, error: unknown): MessageKey {
+  if (status === 413) return "lu.importTooLarge";
+  if (status === 400) return typeof error === "string" && error.includes("JSON") ? "lu.importBadJson" : "lu.importBadFormat";
+  return "lu.importFailed";
+}
+
+export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; onSignIn?: () => void }) {
+  const { lang, t } = useI18n();
+  const locale = intlLocale(lang);
   const dialog = useModalDialog();
   const fileInput = useRef<HTMLInputElement>(null);
+  const plotRef = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState<LocalUsageRange>("today");
+  const [metric, setMetric] = useState<LocalUsageMetric>("total");
   const [source, setSource] = useState("");
   const [tool, setTool] = useState<LocalUsageTool | "">("");
   const [model, setModel] = useState("");
-  const [metric, setMetric] = useState<keyof TokenCounts>("total");
-  const [trend, setTrend] = useState<LocalUsageTrend | null>(null);
+  // The range travels with the data, so labels never mix a new range with the previous response.
+  const [data, setData] = useState<{ trend: LocalUsageTrend; range: LocalUsageRange; bounds: number[]; now: number } | null>(null);
   const [loading, setLoading] = useState(true);
-  const [queryError, setQueryError] = useState("");
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [reload, setReload] = useState(0);
   const [importing, setImporting] = useState(false);
-  const [feedback, setFeedback] = useState<{ message: string; error?: boolean } | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [cursor, setCursor] = useState<number | null>(null);
+  const [origin, setOrigin] = useState("https://<dashboard>");
+
+  useEffect(() => setOrigin(window.location.origin), []);
 
   useEffect(() => {
     const controller = new AbortController();
     let timer: number | undefined;
     setLoading(true);
-    setQueryError("");
+    setLoadError(null);
     async function load(initial: boolean) {
-      const params = new URLSearchParams({ bounds: buildLocalUsageBounds(range, new Date()).join(",") });
+      const now = new Date();
+      const bounds = buildLocalUsageBounds(range, now);
+      const params = new URLSearchParams({ bounds: bounds.join(",") });
       if (source) params.set("source", source);
       if (tool) params.set("tool", tool);
       if (model) params.set("model", model);
       try {
         const response = await fetch(`/api/local-usage?${params}`, { cache: "no-store", signal: controller.signal });
-        if (response.status === 401 && !controller.signal.aborted) {
-          setTrend(null);
-          setQueryError("管理员会话已过期，请重新登录。");
+        if (controller.signal.aborted) return;
+        if (response.status === 401) {
+          // An expired session never recovers by polling, so stop here.
+          setData(null);
+          setLoadError("lu.errorExpired");
+          setLoading(false);
           return;
         }
-        if (!response.ok) throw new Error("无法加载本地用量，请重试。");
-        const result: LocalUsageTrend = await response.json();
-        if (!controller.signal.aborted) {
-          setTrend(result);
-          setQueryError("");
-        }
-      } catch (error) {
-        if (initial && !controller.signal.aborted) setQueryError(error instanceof Error ? error.message : "无法加载本地用量。");
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-          timer = window.setTimeout(() => void load(false), 30_000);
-        }
+        if (!response.ok) throw new Error(String(response.status));
+        const trend: LocalUsageTrend = await response.json();
+        if (controller.signal.aborted) return;
+        setData({ trend, range, bounds, now: now.getTime() });
+        setLoadError(null);
+      } catch {
+        // Background refreshes keep the last chart; only the first load shows the error state.
+        if (initial && !controller.signal.aborted) setLoadError("lu.errorLoad");
+      }
+      if (!controller.signal.aborted) {
+        setLoading(false);
+        timer = window.setTimeout(() => void load(false), REFRESH_MS);
       }
     }
     void load(true);
@@ -78,9 +106,12 @@ export function LocalUsageDialog({ onClose }: { onClose: () => void }) {
     };
   }, [range, source, tool, model, reload]);
 
+  // A new range or filter starts again from the peak.
+  useEffect(() => setCursor(null), [range, source, tool, model, metric]);
+
   async function importReport(file: File) {
     if (file.size > LOCAL_USAGE_IMPORT_LIMIT) {
-      setFeedback({ message: "用量文件不能超过 16 MB。", error: true });
+      setFeedback({ key: "lu.importTooLarge", error: true });
       return;
     }
     setImporting(true);
@@ -88,123 +119,323 @@ export function LocalUsageDialog({ onClose }: { onClose: () => void }) {
     try {
       const response = await fetch("/api/local-usage", { method: "POST", headers: { "Content-Type": "application/json" }, body: file });
       const result = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(result?.error ?? "导入失败，请重试。");
-      setFeedback({ message: result.updated ? `已导入 ${result.source} 的本地用量。` : "已保存相同或更新的报告。" });
+      if (response.status === 401) {
+        setData(null);
+        setLoadError("lu.errorExpired");
+        return;
+      }
+      if (!response.ok) {
+        setFeedback({ key: importErrorKey(response.status, result?.error), error: true });
+        return;
+      }
+      setFeedback({ key: result.updated ? "lu.imported" : "lu.importUnchanged", vars: { source: result.source } });
       setSource(result.source);
       setTool("");
       setModel("");
       setReload((current) => current + 1);
-    } catch (error) {
-      setFeedback({ message: error instanceof Error ? error.message : "导入失败，请重试。", error: true });
+    } catch {
+      setFeedback({ key: "lu.importFailed", error: true });
     } finally {
       setImporting(false);
     }
   }
 
-  const points = trend?.points.map((point) => ({ ...point, value: point.tokens?.[metric] ?? null })) ?? [];
-  const total = points.reduce((sum, point) => sum + (point.value ?? 0), 0);
-  const peak = points.reduce<typeof points[number] | null>((max, point) =>
-    point.value !== null && (max?.value == null || point.value > max.value) ? point : max, null);
-  const tick = (minute: number) => formatBucket(minute, range);
+  const trend = data?.trend;
+  const firstRun = !loadError && trend !== undefined && trend.sources.length === 0;
+  const chart = data ? buildLocalUsageChart(data.trend.points, data.bounds, metric, data.now) : null;
+  const columns = chart?.columns ?? [];
+  const selectable = (index: number) => columns[index] !== undefined && columns[index].state !== "future";
+  let lastPast = columns.length - 1;
+  while (lastPast >= 0 && columns[lastPast]!.state === "future") lastPast--;
+  const cursorIndex = cursor !== null && selectable(cursor) ? cursor : chart && chart.peakIndex >= 0 ? chart.peakIndex : lastPast;
+  const current = columns[cursorIndex];
+  const shownRange = data?.range ?? range;
+  const hourly = shownRange === "today";
+  const grain = t(hourly ? "lu.hourly" : "lu.daily");
+  const metricName = t(`lu.metric.${metric}`);
+  const formatNumber = (value: number) => value.toLocaleString(locale);
+
+  const when = (column: LocalUsageColumn, withDate: boolean) => {
+    const start = new Date(column.minute * MINUTE_MS);
+    if (!hourly) return dateKey(start);
+    const span = `${clock(start)}–${clock(new Date(column.end * MINUTE_MS))}`;
+    return withDate ? `${dateKey(start)} ${span}` : span;
+  };
+  const tick = (column: LocalUsageColumn) => {
+    const start = new Date(column.minute * MINUTE_MS);
+    return hourly ? pad(start.getHours()) : `${start.getMonth() + 1}/${start.getDate()}`;
+  };
+  const barLabel = (column: LocalUsageColumn) => column.state === "gap"
+    ? t("lu.barGap", { when: when(column, true) })
+    : `${when(column, true)} · ${formatNumber(column.value ?? 0)} token${column.partial ? t("lu.barPartial") : ""}`;
+
+  function focusColumn(index: number) {
+    setCursor(index);
+    plotRef.current?.querySelector<HTMLButtonElement>(`[data-index="${index}"]`)?.focus();
+  }
+
+  function onPlotKey(event: KeyboardEvent<HTMLDivElement>) {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    let next: number | undefined;
+    if (step) {
+      let index = cursorIndex + step;
+      while (index >= 0 && index < columns.length && !selectable(index)) index += step;
+      next = index;
+    } else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = lastPast;
+    if (next === undefined) return;
+    event.preventDefault();
+    if (selectable(next)) focusColumn(next);
+  }
+
+  // Bars are a few pixels wide on phones, so a touch drag scrubs across the plot instead of
+  // requiring a hit on one bar.
+  function onPlotPointer(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType === "mouse" && event.type === "pointermove") return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const index = Math.min(columns.length - 1, Math.max(0, Math.floor(((event.clientX - rect.left) / rect.width) * columns.length)));
+    if (selectable(index) && index !== cursor) setCursor(index);
+  }
+
+  const lastImported = trend?.lastImportedAt != null ? new Date(trend.lastImportedAt) : null;
+  const lastSyncShort = lastImported
+    ? dateKey(lastImported) === dateKey(new Date(data!.now)) ? clock(lastImported) : `${lastImported.getMonth() + 1}/${lastImported.getDate()} ${clock(lastImported)}`
+    : "—";
+  const deviceName = t("lu.deviceName");
+  const autoCommand = `export LOCAL_USAGE_UPLOAD_TOKEN=<token>\nexport LOCAL_USAGE_DASHBOARD_URL=${origin}\nnode scripts/export-local-usage.mjs "${deviceName}" --watch`;
+  const manualCommand = `node scripts/export-local-usage.mjs "${deviceName}" > local-usage.json`;
+  const showFilters = !firstRun && loadError !== "lu.errorExpired" && trend !== undefined;
+
+  let body;
+  if (loadError) {
+    const expired = loadError === "lu.errorExpired";
+    body = (
+      <div className="dlg-state" role="alert">
+        <span className="state-tag danger mono">{expired ? "ERR_SESSION_EXPIRED" : "ERR_LOCAL_USAGE_FETCH"}</span>
+        <p className="state-title danger">{t(loadError)}</p>
+        {expired
+          ? onSignIn ? <button type="button" className="btn btn-lg btn-accent mono" onClick={onSignIn}>{t("lu.signIn")}</button> : null
+          : <button type="button" className="btn btn-lg mono" onClick={() => setReload((n) => n + 1)}>{t("lu.retry")}</button>}
+      </div>
+    );
+  } else if (!data) {
+    body = <div className="dlg-state" role="status"><span className="state-tag tone-info mono">LOADING</span><p>{t("lu.loading")}</p></div>;
+  } else if (firstRun) {
+    body = (
+      <div className="lu-first">
+        <div className="lu-first-head">
+          <span className="state-tag mono">NO_LOCAL_USAGE_YET</span>
+          <h3>{t("lu.frTitle")}</h3>
+          <p>{t("lu.frDesc")}</p>
+        </div>
+        <div className="lu-first-grid">
+          <section className="lu-card lu-card-accent">
+            <div className="lu-card-head">
+              <h4 className="mono">{t("lu.autoTitle")}</h4>
+              <span className="lu-badge mono">{t("lu.recommended")}</span>
+            </div>
+            <ol className="lu-steps">
+              <li><span className="mono">01</span><span>{t("lu.autoStep1")}</span></li>
+              <li>
+                <span className="mono">02</span>
+                <div><span>{t("lu.autoStep2")}</span><code className="lu-cmd lu-cmd-accent mono">{autoCommand}</code></div>
+              </li>
+              <li><span className="mono">03</span><span>{t("lu.autoStep3")}</span></li>
+            </ol>
+          </section>
+          <section className="lu-card">
+            <div className="lu-card-head">
+              <h4 className="mono">{t("lu.manualTitle")}</h4>
+              <span className="lu-limit mono">≤ 16 MB</span>
+            </div>
+            <div className="lu-card-body">
+              <span>{t("lu.manualDesc")}</span>
+              <code className="lu-cmd mono">{manualCommand}</code>
+              <button type="button" className="btn btn-lg mono" disabled={importing} onClick={() => fileInput.current?.click()}>
+                {importing ? t("lu.importing") : t("lu.pickFile")}
+              </button>
+            </div>
+          </section>
+        </div>
+        <p className="lu-privacy mono">{t("lu.privacy")}</p>
+      </div>
+    );
+  } else if (!chart?.hasData) {
+    body = (
+      <div className="dlg-state" role="status">
+        <span className="state-tag mono">NO_USAGE_IN_RANGE</span>
+        <p className="state-title">{t("lu.emptyTitle")}</p>
+        <p>{t("lu.emptyDesc")}</p>
+      </div>
+    );
+  } else {
+    const peak = chart.peakIndex >= 0 ? columns[chart.peakIndex] : undefined;
+    const top = chart.axisTop;
+    const note = !current ? null
+      : current.state === "gap" ? { text: t("lu.gapNote"), tone: "dim" }
+      : current.partial ? { text: t(current.current ? "lu.inProgressNote" : "lu.partialNote"), tone: "info" }
+      : cursorIndex === chart.peakIndex ? { text: t("lu.peakNote"), tone: "warn" }
+      : null;
+    body = (
+      <>
+        <dl className="history-stats lu-stats">
+          <div><dt className="mono">{t("lu.kTotal")}</dt><dd className="mono" title={`${formatNumber(chart.total)} token`}>{compactTokens(chart.total)}</dd></div>
+          <div>
+            <dt className="mono">{t(hourly ? "lu.kPeakHour" : "lu.kPeakDay")}</dt>
+            <dd className="mono tone-warn" title={peak ? `${formatNumber(peak.value ?? 0)} token` : undefined}>{peak ? compactTokens(peak.value ?? 0) : "—"}</dd>
+          </div>
+          <div><dt className="mono">{t("lu.kPeakAt")}</dt><dd className="mono tone-warn">{peak ? hourly ? when(peak, false).slice(0, 5) : tick(peak) : "—"}</dd></div>
+          <div>
+            <dt className="mono">{t("lu.kLast")}</dt>
+            <dd className="mono" title={lastImported ? lastImported.toLocaleString(locale, { hour12: false }) : undefined}>{lastSyncShort}</dd>
+          </div>
+        </dl>
+
+        <div className="history-main lu-main">
+          {current ? (
+            <div className="history-cursor lu-cursor mono" aria-live="polite">
+              <span>CURSOR :: <b>{when(current, true)}</b> · <strong data-tone={current.state === "gap" ? "dim" : cursorIndex === chart.peakIndex ? "warn" : "info"}>
+                {current.state === "gap" ? t("lu.notCollected") : `${formatNumber(current.value ?? 0)} token`}
+              </strong></span>
+              {note ? <span className={`tone-${note.tone}`}>{note.text}</span> : null}
+            </div>
+          ) : null}
+
+          <div className="lu-chart">
+            <div className="lu-plot-row">
+              <div className="lu-yaxis mono" aria-hidden="true">
+                {[1, 0.75, 0.5, 0.25].map((share) => <span key={share}>{compactTokens(top * share)}</span>)}
+                <span>0</span>
+              </div>
+              <div className="lu-plot">
+                {[0, 25, 50, 75].map((offset) => <div key={offset} className="lu-grid" style={{ top: `${offset}%` }} aria-hidden="true" />)}
+                <div className="lu-grid lu-grid-base" aria-hidden="true" />
+                <div ref={plotRef} className="lu-bars" data-range={shownRange} role="group"
+                  aria-label={t("lu.chartLabel", { metric: metricName, grain })} aria-description={t("lu.chartHelp")}
+                  onKeyDown={onPlotKey} onPointerDown={onPlotPointer} onPointerMove={onPlotPointer}>
+                  {columns.map((column, index) => {
+                    const height = column.state === "value" ? `${Math.max(1.5, (column.value! / top) * 100).toFixed(2)}%` : undefined;
+                    const className = `lu-col lu-col-${column.state}${index === chart.peakIndex ? " is-peak" : ""}${column.partial ? " is-partial" : ""}${index === cursorIndex ? " is-on" : ""}`;
+                    if (column.state === "future") return <span key={column.minute} className={className} aria-hidden="true" />;
+                    return (
+                      <button key={column.minute} type="button" className={className} data-index={index}
+                        tabIndex={index === cursorIndex ? 0 : -1} aria-pressed={index === cursorIndex} aria-label={barLabel(column)}
+                        onClick={() => setCursor(index)} onFocus={() => setCursor(index)}
+                        onMouseEnter={() => setCursor(index)}>
+                        <span className="lu-bar" style={height ? { height } : undefined} />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+            <div className="lu-xaxis mono" data-range={shownRange} aria-hidden="true">
+              {columns.map((column, index) => <span key={column.minute}>{index % TICK_EVERY[shownRange] === 0 ? tick(column) : ""}</span>)}
+            </div>
+          </div>
+
+          <div className="history-caption lu-caption mono">
+            <span>
+              {t("lu.caption", { grain, tz: utcOffset(new Date(data.now)) })}
+              {lastImported ? ` · ${t("lu.captionSync", { time: `${dateKey(lastImported)} ${lastImported.toLocaleTimeString(locale, { hour12: false })}` })}` : ""}
+            </span>
+            <span className="lu-legend">
+              <span><i className="lu-key lu-key-value" aria-hidden="true" />{t("lu.lgCollected")}</span>
+              <span><i className="lu-key lu-key-peak" aria-hidden="true" />{t("lu.lgPeak")}</span>
+              <span><i className="lu-key lu-key-partial" aria-hidden="true" />{t("lu.lgPartial")}</span>
+              <span><i className="lu-key lu-key-gap" aria-hidden="true" />{t("lu.lgGap")}</span>
+            </span>
+          </div>
+        </div>
+      </>
+    );
+  }
 
   return (
-    <dialog ref={dialog} className="modal management-dialog history-dialog local-usage-dialog" aria-labelledby="local-usage-title"
+    <dialog ref={dialog} className="dlg dlg-wide lu-dialog" aria-labelledby="local-usage-title" aria-modal="true"
       onCancel={(event) => { event.preventDefault(); onClose(); }}
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div className="management-header">
-        <div>
-          <h2 id="local-usage-title" className="modal-title">本地用量趋势</h2>
-          <p className="modal-sub">Claude Code 和 Codex · 本地日志</p>
+      <header className="dlg-head">
+        <div className="dlg-heading">
+          <span className="dlg-strip lu-strip" aria-hidden="true" />
+          <h2 id="local-usage-title" className="dlg-title mono">{t("lu.title")}</h2>
+          <span className="dlg-sub mono">{t("lu.subtitle")}</span>
         </div>
-        <button type="button" className="tgl" autoFocus onClick={onClose} aria-label="关闭本地用量趋势">关闭</button>
-      </div>
-      <div className="management-body history-body">
-        <div className="local-usage-toolbar">
-          <div className="history-ranges" role="group" aria-label="本地用量时间范围">
-            {RANGES.map((item) => <button key={item.value} type="button" className="tgl" aria-pressed={range === item.value}
-              onClick={() => setRange(item.value)}>{item.label}</button>)}
-          </div>
+        <div className="dlg-tools">
+          <LangSwitch size="sm" />
           <input type="file" hidden accept=".json,application/json" ref={fileInput} onChange={(event) => {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = "";
             if (file) void importReport(file);
           }} />
-          <button type="button" className="management-action" disabled={importing} onClick={() => fileInput.current?.click()}>
-            {importing ? "导入中…" : "导入用量"}
-          </button>
+          {loadError !== "lu.errorExpired" ? (
+            <button type="button" className="btn btn-info mono" disabled={importing} onClick={() => fileInput.current?.click()}>
+              {importing ? t("lu.importing") : t("lu.import")}
+            </button>
+          ) : null}
+          <button type="button" className="btn mono" autoFocus onClick={onClose} aria-label={t("lu.closeLabel")}>{t("dialog.close")}</button>
         </div>
-        {feedback && <p className={`management-feedback ${feedback.error ? "error" : "success"}`} role={feedback.error ? "alert" : "status"}>{feedback.message}</p>}
-        {trend && trend.sources.length > 0 && <div className="local-usage-filters">
-          <label className="history-select-label">设备
-            <select className="field" value={source} onChange={(event) => { setSource(event.target.value); setTool(""); setModel(""); }}>
-              <option value="">全部设备</option>
-              {trend.sources.map((item) => <option key={item}>{item}</option>)}
-            </select>
-          </label>
-          <label className="history-select-label">工具
-            <select className="field" value={tool} onChange={(event) => { setTool(event.target.value as LocalUsageTool | ""); setModel(""); }}>
-              <option value="">全部工具</option>
-              {trend.tools.map((item) => <option key={item} value={item}>{LOCAL_USAGE_TOOLS[item]}</option>)}
-            </select>
-          </label>
-          <label className="history-select-label">模型
-            <select className="field" value={model} onChange={(event) => setModel(event.target.value)}>
-              <option value="">全部模型</option>
-              {trend.models.map((item) => <option key={item}>{item}</option>)}
-            </select>
-          </label>
-          <label className="history-select-label">指标
-            <select className="field" value={metric} onChange={(event) => setMetric(event.target.value as keyof TokenCounts)}>
-              {Object.entries(METRICS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>
-        </div>}
-        <div aria-busy={loading}>
-          {loading ? <div className="history-state" role="status">正在加载本地用量…</div>
-            : queryError ? <div className="history-state history-error" role="alert">
-              <p>{queryError}</p><button type="button" className="tgl" onClick={() => setReload((current) => current + 1)}>重新加载</button>
-            </div>
-            : !trend?.sources.length ? <div className="history-state" role="status">
-              <p>还没有本地用量。</p>
-              <p className="management-help">在运行 Claude Code 或 Codex 的设备上，从仓库目录执行以下命令，再导入生成的 JSON。</p>
-              <code className="local-usage-command">{'node scripts/export-local-usage.mjs "我的设备" > local-usage.json'}</code>
-            </div>
-            : peak === null ? <div className="history-state" role="status">当前时间范围内暂无已采集的用量。</div>
-            : <>
-              <dl className="history-stats">
-                <div><dt>已记录合计</dt><dd className="mono">{formatNumber(total)}</dd></div>
-                <div><dt>{range === "today" ? "小时峰值" : "单日峰值"}</dt><dd className="mono">{formatNumber(peak.value ?? 0)}</dd></div>
-                <div><dt>峰值时段</dt><dd className="mono">{(peak.value ?? 0) > 0 ? tick(peak.minute) : "—"}</dd></div>
-              </dl>
-              <div className="history-chart" aria-label={`${METRICS[metric]}趋势`}>
-                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                  <BarChart data={points} accessibilityLayer margin={{ top: 12, right: 12, left: 0, bottom: 8 }}
-                    title={`${METRICS[metric]}趋势`} desc="使用左右方向键查看各时段。空白表示缺少统计覆盖。">
-                    <CartesianGrid stroke="var(--border)" vertical={false} />
-                    <XAxis dataKey="minute" tickFormatter={tick} tick={{ fill: "var(--dim)", fontSize: 12 }} tickLine={false} minTickGap={20} />
-                    <YAxis tickFormatter={compactNumber} tick={{ fill: "var(--dim)", fontSize: 12 }} tickLine={false} axisLine={false} width={54} allowDecimals={false} />
-                    <Tooltip isAnimationActive={false} filterNull={false} cursor={{ fill: "var(--track)" }}
-                      content={({ active, payload }) => {
-                        const point = payload?.[0]?.payload as typeof points[number] | undefined;
-                        return active && point ? <div className="history-tooltip">
-                          <time>{formatBucket(point.minute, range, true)}</time>
-                          {point.value === null ? <span>该时段缺少采集覆盖</span> : <>
-                            <strong className="mono">{formatNumber(point.value)} token</strong>
-                            {point.partial && <span>仅包含已采集用量</span>}
-                          </>}
-                        </div> : null;
-                      }} />
-                    <Bar dataKey="value" name={METRICS[metric]} fill="var(--history-line)" radius={[3, 3, 0, 0]}
-                      maxBarSize={34} minPointSize={(value) => value === 0 ? 2 : 0} isAnimationActive={false} />
-                  </BarChart>
-                </ResponsiveContainer>
+      </header>
+
+      {/* Feedback and filters scroll with the body: on a phone the fixed header already takes a third of the height. */}
+      <div className="dlg-body" aria-busy={loading}>
+        {feedback ? (
+          <div className={`lu-feedback mono${feedback.error ? " error" : ""}`} role={feedback.error ? "alert" : "status"}>
+            <span>{t(feedback.key, feedback.vars)}</span>
+            <button type="button" className="lu-dismiss" onClick={() => setFeedback(null)} aria-label={t("lu.dismiss")}>×</button>
+          </div>
+        ) : null}
+
+        {showFilters ? (
+          <div className="lu-toolbar">
+            <div className="lu-toolbar-row">
+              <div className="chip-row" role="group" aria-label={t("lu.ranges")}>
+                {RANGES.map((item) => (
+                  <button key={item} type="button" className="chip chip-info mono" aria-pressed={range === item} onClick={() => setRange(item)}>
+                    {t(`lu.range.${item}`)}
+                  </button>
+                ))}
               </div>
-              <div className="history-caption">
-                <span>{range === "today" ? "按小时" : "按天"} · 浏览器时区</span>
-                {trend.lastImportedAt != null && <span>最近导入 {new Date(trend.lastImportedAt).toLocaleString("zh-CN", { hour12: false })}</span>}
+              <div className="chip-row" role="group" aria-label={t("lu.metrics")}>
+                {METRICS.map((item) => (
+                  <button key={item.id} type="button" className="chip mono" aria-pressed={metric === item.id} title={t(`lu.metric.${item.id}`)}
+                    onClick={() => setMetric(item.id)}>
+                    {item.label}
+                  </button>
+                ))}
               </div>
-            </>}
-        </div>
+            </div>
+            <div className="lu-filters">
+              <label className="lu-filter">
+                <span className="mono">{t("lu.device")}</span>
+                <select className="input select mono" value={source} onChange={(event) => { setSource(event.target.value); setTool(""); setModel(""); }}>
+                  <option value="">{t("lu.allDevices", { count: String(trend.sources.length) })}</option>
+                  {trend.sources.map((item) => <option key={item} value={item}>{item}</option>)}
+                </select>
+              </label>
+              <label className="lu-filter">
+                <span className="mono">{t("lu.tool")}</span>
+                <select className="input select mono" value={tool} onChange={(event) => { setTool(event.target.value as LocalUsageTool | ""); setModel(""); }}>
+                  <option value="">{t("lu.allTools")}</option>
+                  {trend.tools.map((item) => <option key={item} value={item}>{LOCAL_USAGE_TOOLS[item]}</option>)}
+                </select>
+              </label>
+              <label className="lu-filter">
+                <span className="mono">{t("lu.model")}</span>
+                <select className="input select mono" value={model} onChange={(event) => setModel(event.target.value)}>
+                  <option value="">{t("lu.allModels")}</option>
+                  {trend.models.map((item) => <option key={item} value={item}>{item}</option>)}
+                </select>
+              </label>
+              <div className="lu-refresh mono">
+                <span className="lu-refresh-dot" aria-hidden="true" />
+                <span>{t("lu.autoRefresh")}</span>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {body}
       </div>
     </dialog>
   );
