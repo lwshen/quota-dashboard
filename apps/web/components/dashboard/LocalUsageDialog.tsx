@@ -142,7 +142,7 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
 
   const trend = data?.trend;
   const firstRun = !loadError && trend !== undefined && trend.sources.length === 0;
-  const chart = data ? buildLocalUsageChart(data.trend.points, data.bounds, metric, data.now) : null;
+  const chart = data ? buildLocalUsageChart(data.trend.points, data.bounds, metric, data.now, data.trend.lastImportedAt) : null;
   const columns = chart?.columns ?? [];
   const selectable = (index: number) => columns[index] !== undefined && columns[index].state !== "future";
   let lastPast = columns.length - 1;

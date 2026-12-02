@@ -102,7 +102,9 @@ export function niceAxisTop(max: number): number {
  * uncovered past buckets and an empty current hour all as `tokens: null`, so only the
  * client clock can tell them apart.
  */
-export function buildLocalUsageChart(points: LocalUsagePoint[], bounds: number[], metric: LocalUsageMetric, nowMs: number): LocalUsageChart {
+export function buildLocalUsageChart(
+  points: LocalUsagePoint[], bounds: number[], metric: LocalUsageMetric, nowMs: number, lastImportedAt: number | null = null,
+): LocalUsageChart {
   let total = 0;
   let peakIndex = -1;
   let max = 0;
@@ -111,7 +113,9 @@ export function buildLocalUsageChart(points: LocalUsagePoint[], bounds: number[]
     const end = bounds[index + 1] ?? point.minute + 60;
     const future = point.minute * MINUTE_MS > nowMs;
     const current = !future && end * MINUTE_MS > nowMs;
-    const value = future ? null : point.tokens?.[metric] ?? null;
+    // An idle current hour has no rows yet; once an upload landed inside it, it is "0 so far", not missing.
+    const uploadedInside = current && lastImportedAt !== null && lastImportedAt >= point.minute * MINUTE_MS;
+    const value = future ? null : point.tokens?.[metric] ?? (uploadedInside ? 0 : null);
     if (value !== null) {
       hasData = true;
       total += value;

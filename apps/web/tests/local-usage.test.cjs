@@ -157,3 +157,17 @@ test("the local usage chart separates future, gap, zero, partial and peak bucket
   assert.deepEqual([999, 118_000, 3_124_880, 26_800_000, 2_500_000_000].map(compactTokens), ["999", "118K", "3.1M", "27M", "2.5B"]);
   assert.deepEqual([0, 9_034_880, 26_800_000].map(niceAxisTop), [2, 10_000_000, 40_000_000]);
 });
+
+test("an idle current bucket with an upload inside it counts as zero so far", () => {
+  const { buildLocalUsageChart, MINUTE_MS } = createWebLoader().load("shared/local-usage");
+  const bounds = [30_000_000, 30_000_060];
+  const points = [{ minute: bounds[0], tokens: null, partial: true }];
+  const now = (bounds[0] + 40) * MINUTE_MS;
+  const before = (bounds[0] - 5) * MINUTE_MS;
+  const inside = (bounds[0] + 30) * MINUTE_MS;
+  assert.equal(buildLocalUsageChart(points, bounds, "total", now, before).columns[0].state, "gap");
+  assert.deepEqual(
+    (({ state, value, partial }) => ({ state, value, partial }))(buildLocalUsageChart(points, bounds, "total", now, inside).columns[0]),
+    { state: "zero", value: 0, partial: true },
+  );
+});

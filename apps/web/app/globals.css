@@ -2213,6 +2213,10 @@ button.lu-col {
   border-bottom: 0;
   background: color-mix(in srgb, var(--info) 25%, transparent);
 }
+.lu-col.is-partial.is-peak .lu-bar {
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 30%, transparent);
+}
 .lu-xaxis {
   display: flex;
   gap: 3px;
@@ -2329,7 +2333,7 @@ button.lu-col {
   padding: 2px 6px;
   font-size: 10px;
   font-weight: 700;
-  background: var(--info);
+  background: var(--info-ink);
   color: var(--matrix);
 }
 .lu-limit {
