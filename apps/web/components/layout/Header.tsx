@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatClock } from "@/shared/format";
 import { useOnEscape } from "@/client/hooks";
 import { useI18n } from "@/client/i18n";
@@ -10,6 +10,7 @@ import { LangSwitch } from "@/components/layout/LangSwitch";
 export function Header({
   now,
   authed,
+  sessionKnown,
   refreshing,
   onOpenLogin,
   onRefresh,
@@ -18,6 +19,8 @@ export function Header({
 }: {
   now: number;
   authed: boolean;
+  /** False until /api/session answered; guest-only chrome waits for it. */
+  sessionKnown: boolean;
   refreshing: boolean;
   onOpenLogin: () => void;
   onRefresh: () => void;
@@ -25,15 +28,15 @@ export function Header({
   onLogout: () => void;
 }) {
   const { pref, t } = useI18n();
-  // Initialize from the attribute the no-flash script already applied to <html>, so the
-  // toggle label is correct on first client render (server renders the "dark" default;
-  // suppressHydrationWarning on the button covers the intentional client/server difference).
-  const [theme, setTheme] = useState<"dark" | "light">(() =>
-    typeof document !== "undefined" && document.documentElement.dataset.theme === "light" ? "light" : "dark",
-  );
+  // The no-flash script in layout.tsx sets data-theme before hydration, but the server
+  // always renders "dark". Start from that and sync after mount so the label gets patched.
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [menuOpen, setMenuOpen] = useState(false);
 
   useOnEscape(() => setMenuOpen(false));
+  useEffect(() => {
+    setTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
+  }, []);
 
   function toggleTheme() {
     setTheme((prev) => {
@@ -55,20 +58,20 @@ export function Header({
         <h1 className="hdr-title mono" title={t("header.subtitle")}>QUOTA // TELEMETRY</h1>
         {authed ? (
           <span className="hdr-live mono" aria-label={t("header.live")}>LIVE {formatClock(now)}</span>
-        ) : (
+        ) : sessionKnown ? (
           <span className="hdr-guest mono">{t("guest.tag")}</span>
-        )}
+        ) : null}
         <span className="hdr-meta mono">{t(pref === "auto" ? "lang.metaAuto" : "lang.metaPinned")}</span>
       </div>
 
       <div className="hdr-ctl">
         <LangSwitch />
-        <button type="button" className="btn mono" onClick={toggleTheme} aria-label={t("header.themeLabel")} suppressHydrationWarning>
+        <button type="button" className="btn mono" onClick={toggleTheme} title={t("header.themeLabel")}>
           {theme === "dark" ? t("header.themeToLight") : t("header.themeToDark")}
         </button>
         {authed ? (
           <>
-            <button type="button" className="btn mono" disabled={refreshing} onClick={onRefresh} aria-label={t("header.refreshLabel")}>
+            <button type="button" className="btn mono" disabled={refreshing} onClick={onRefresh} title={t("header.refreshLabel")}>
               {refreshing ? t("header.refreshing") : t("header.refresh")}
             </button>
             <button type="button" className="btn btn-accent mono" onClick={onManageProviders}>{t("header.accounts")}</button>
@@ -94,9 +97,9 @@ export function Header({
               ) : null}
             </div>
           </>
-        ) : (
+        ) : sessionKnown ? (
           <button type="button" className="btn btn-accent mono" onClick={onOpenLogin}>{t("header.signIn")}</button>
-        )}
+        ) : null}
       </div>
     </header>
   );

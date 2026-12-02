@@ -19,6 +19,7 @@ export default function Home() {
   const [views, setViews] = useState<ProviderView[]>([]);
   const [usageLoaded, setUsageLoaded] = useState(false);
   const [authed, setAuthed] = useState(false);
+  const [sessionKnown, setSessionKnown] = useState(false);
   const [now, setNow] = useState(0);
 
   const [showLogin, setShowLogin] = useState(false);
@@ -45,6 +46,8 @@ export default function Home() {
       setAuthed(Boolean(j.authed));
     } catch {
       // ignore
+    } finally {
+      setSessionKnown(true);
     }
   }, []);
 
@@ -110,6 +113,7 @@ export default function Home() {
         <Header
           now={now}
           authed={authed}
+          sessionKnown={sessionKnown}
           refreshing={refreshing}
           onOpenLogin={() => setShowLogin(true)}
           onRefresh={refreshNow}
@@ -117,7 +121,7 @@ export default function Home() {
           onLogout={logout}
         />
 
-        {usageLoaded && !authed && views.length > 0 && (
+        {sessionKnown && usageLoaded && !authed && views.length > 0 && (
           <div className="guest-banner">
             <span className="guest-dot" aria-hidden="true" />
             <span>{t("guest.banner")}</span>
@@ -125,12 +129,12 @@ export default function Home() {
           </div>
         )}
 
-        {usageLoaded && views.length === 0 && (
+        {sessionKnown && usageLoaded && views.length === 0 && (
           <EmptyState authed={authed} onAdd={() => setManagement({ creating: true })} onOpenConsole={() => setManagement({})}
             onSignIn={() => setShowLogin(true)} />
         )}
 
-        {views.length > 0 && (
+        {sessionKnown && views.length > 0 && (
           <>
             <SummaryStrip total={views.length} tones={tones} selected={activeGroup} onSelect={setGroup}
               groups={groups.map((item) => ({ name: item.name, count: item.views.length }))} />
