@@ -5,6 +5,33 @@
 export type Lang = "zh" | "en";
 export type LangPref = "auto" | Lang;
 
+// Product names are shared across locales. See KnownPlan::display_name in
+// openai/codex (codex-rs/protocol/src/auth.rs). The dashboard customizes the Pro tiers and Business Premium.
+export const CODEX_PLAN_NAMES: ReadonlyMap<string, string> = new Map([
+  ["guest", "Guest"],
+  ["free", "Free"],
+  ["go", "Go"],
+  ["plus", "Plus"],
+  ["prolite", "Pro Lite"],
+  ["pro", "Pro"],
+  ["promax", "Pro Max"],
+  ["team", "Team"],
+  ["business", "Business"],
+  ["self_serve_business_prolite", "Business Premium"],
+  ["self_serve_business_usage_based", "Self Serve Business Usage Based"],
+  ["ent26", "Enterprise"],
+  ["enterprise", "Enterprise"],
+  ["hc", "Enterprise"],
+  ["enterprise_cbp_automation", "Enterprise (Automation)"],
+  ["enterprise_cbp_usage_based", "Enterprise CBP Usage Based"],
+  ["education", "Edu"],
+  ["edu", "Edu"],
+  ["edu_plus", "Edu Plus"],
+  ["edu_pro", "Edu Pro"],
+  ["sci", "Academic Researchers"],
+  ["sci_plus", "Academic Researchers Plus"],
+]);
+
 /** Cookie holding an explicit language choice; the server reads it for a flash-free first paint. */
 export const LANG_STORAGE_KEY = "qd-lang";
 
