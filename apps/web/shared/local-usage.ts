@@ -1,0 +1,143 @@
+export const LOCAL_USAGE_TOOLS = { claude: "Claude Code", codex: "Codex" } as const;
+export type LocalUsageTool = keyof typeof LOCAL_USAGE_TOOLS;
+export type LocalUsageRange = "today" | "7d" | "30d";
+
+export const MINUTE_MS = 60_000;
+export const DAY_MINUTES = 1440;
+export const LOCAL_USAGE_IMPORT_LIMIT = 16 * 1024 * 1024;
+export const TOKEN_FIELDS = ["input", "output", "cacheWrite", "cacheRead", "total"] as const;
+export type TokenCounts = Record<typeof TOKEN_FIELDS[number], number>;
+
+export interface LocalUsageBucket extends TokenCounts {
+  minute: number;
+  model: string;
+}
+
+export interface LocalUsageReport {
+  version: 1;
+  source: string;
+  capturedAt: number;
+  reports: { tool: LocalUsageTool; from: number; buckets: LocalUsageBucket[] }[];
+}
+
+export interface LocalUsagePoint {
+  minute: number;
+  tokens: TokenCounts | null;
+  partial: boolean;
+}
+
+export interface LocalUsageTrend {
+  points: LocalUsagePoint[];
+  sources: string[];
+  tools: LocalUsageTool[];
+  models: string[];
+  lastImportedAt: number | null;
+}
+
+export function emptyTokenCounts(): TokenCounts {
+  return { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, total: 0 };
+}
+
+export function isLocalUsageTool(value: unknown): value is LocalUsageTool {
+  return typeof value === "string" && Object.hasOwn(LOCAL_USAGE_TOOLS, value);
+}
+
+export function buildLocalUsageBounds(range: LocalUsageRange, now: Date): number[] {
+  const midnight = new Date(now);
+  midnight.setHours(0, 0, 0, 0);
+  if (range === "today") {
+    // The whole day, so the hourly axis keeps a fixed 00–23 layout; hours after
+    // `now` come back without data and the chart draws them as upcoming.
+    const start = midnight.getTime() / MINUTE_MS;
+    return Array.from({ length: 25 }, (_, index) => start + index * 60);
+  }
+  const days = range === "7d" ? 7 : 30;
+  midnight.setDate(midnight.getDate() - days + 1);
+  return Array.from({ length: days + 1 }, () => {
+    const minute = midnight.getTime() / MINUTE_MS;
+    midnight.setDate(midnight.getDate() + 1);
+    return minute;
+  });
+}
+
+export type LocalUsageMetric = keyof TokenCounts;
+
+/**
+ * value: collected and above zero · zero: collected, no usage · gap: no upload covered
+ * the bucket (not counted as zero) · future: the bucket has not started yet.
+ */
+export type LocalUsageColumnState = "value" | "zero" | "gap" | "future";
+
+export interface LocalUsageColumn {
+  minute: number;
+  end: number;
+  value: number | null;
+  state: LocalUsageColumnState;
+  /** Only part of the bucket is covered by uploads (current bucket, or the start of a report). */
+  partial: boolean;
+  /** The bucket contains `now`. */
+  current: boolean;
+}
+
+export interface LocalUsageChart {
+  columns: LocalUsageColumn[];
+  total: number;
+  /** Index of the largest non-zero bucket, or -1. */
+  peakIndex: number;
+  /** Rounded axis maximum, so the quarter grid lines read as round numbers. */
+  axisTop: number;
+  /** At least one bucket was collected (zero or more). */
+  hasData: boolean;
+}
+
+/** Round up to 1 / 2 / 2.5 / 4 / 5 / 10 × 10^n with a little headroom above the peak. */
+export function niceAxisTop(max: number): number {
+  const target = Math.max(1, max) * 1.04;
+  const pow = 10 ** Math.floor(Math.log10(target));
+  return [1, 2, 2.5, 4, 5, 10].map((step) => step * pow).find((value) => value >= target)!;
+}
+
+/**
+ * Classify the buckets of a trend for the bar chart. The server reports future buckets,
+ * uncovered past buckets and an empty current hour all as `tokens: null`, so only the
+ * client clock can tell them apart.
+ */
+export function buildLocalUsageChart(
+  points: LocalUsagePoint[], bounds: number[], metric: LocalUsageMetric, nowMs: number, lastImportedAt: number | null = null,
+): LocalUsageChart {
+  let total = 0;
+  let peakIndex = -1;
+  let max = 0;
+  let hasData = false;
+  const columns = points.map((point, index): LocalUsageColumn => {
+    const end = bounds[index + 1] ?? point.minute + 60;
+    const future = point.minute * MINUTE_MS > nowMs;
+    const current = !future && end * MINUTE_MS > nowMs;
+    // An idle current hour has no rows yet; once an upload landed inside it, it is "0 so far", not missing.
+    const uploadedInside = current && lastImportedAt !== null && lastImportedAt >= point.minute * MINUTE_MS;
+    const value = future ? null : point.tokens?.[metric] ?? (uploadedInside ? 0 : null);
+    if (value !== null) {
+      hasData = true;
+      total += value;
+      if (value > max) {
+        max = value;
+        peakIndex = index;
+      }
+    }
+    const state: LocalUsageColumnState = future ? "future" : value === null ? "gap" : value === 0 ? "zero" : "value";
+    return { minute: point.minute, end, value, state, partial: value !== null && (point.partial || current), current };
+  });
+  return { columns, total, peakIndex, axisTop: niceAxisTop(max), hasData };
+}
+
+/** K / M / B with at most one decimal; the same in both languages, matching the mono axis. */
+export function compactTokens(value: number): string {
+  const units: [number, string][] = [[1e9, "B"], [1e6, "M"], [1e3, "K"]];
+  for (const [size, suffix] of units) {
+    if (value >= size) {
+      const scaled = value / size;
+      return `${scaled >= 10 ? Math.round(scaled) : Math.round(scaled * 10) / 10}${suffix}`;
+    }
+  }
+  return String(Math.round(value * 100) / 100);
+}

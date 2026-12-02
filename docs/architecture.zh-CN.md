@@ -54,6 +54,8 @@ agy 通过 `server/usage/agy-runner.ts` 执行 `agy -p /usage --output-format js
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `GET /api/usage`                                          | 公开读取已启用账号的快照和状态；访客响应会去掉账号身份和账单字段                      |
 | `GET /api/history?accountId=…&range=24h`                  | 公开查询已启用账号的历史，范围为 `24h`、`7d` 或 `30d`；账单曲线仅管理员可见           |
+| `GET/POST /api/local-usage`                               | 管理员查询本地 token 趋势或导入设备生成的报表                                         |
+| `POST /api/local-usage/upload`                            | 用 `LOCAL_USAGE_UPLOAD_TOKEN` 作为 Bearer 密钥上传报表                                |
 | `GET /api/providers`                                      | 公开读取服务商模板，列表排除旧 `codex2` 槽位                                          |
 | `GET/POST/PATCH/DELETE /api/accounts`                     | 管理员读取、新建、修改和删除账号；服务商在创建后固定                                  |
 | `GET/POST/DELETE /api/credentials`                        | 管理员读取配置状态、保存或删除凭据；读取接口只返回元数据                              |
@@ -62,7 +64,7 @@ agy 通过 `server/usage/agy-runner.ts` 执行 `agy -p /usage --output-format js
 | `POST /api/notify/test`                                   | 管理员发送测试通知                                                                    |
 | `POST /api/login`、`POST /api/logout`、`GET /api/session` | 登录、登出和查询当前会话                                                              |
 
-`middleware.ts` 放行只读看板、所需的读取接口及登录相关请求，其余应用路由默认要求管理员会话。未设置 `DASHBOARD_PASSWORD` 时拒绝管理操作。中间件对匹配的路由按 IP 限流，提交密码使用独立的、更严格的限额。会话 Cookie 为 HTTP-only，设置了 `SameSite=Lax`；生产环境还设置 `Secure`。生产环境变量和代理配置见 [部署说明](../README.zh-CN.md#部署)。
+`middleware.ts` 放行只读看板、所需的读取接口及登录相关请求。设备上传接口自行验证专用密钥，其余应用路由默认要求管理员会话。未设置 `DASHBOARD_PASSWORD` 时拒绝管理操作。中间件对匹配的路由按 IP 限流，提交密码使用独立的、更严格的限额。会话 Cookie 为 HTTP-only，设置了 `SameSite=Lax`；生产环境还设置 `Secure`。生产环境变量和代理配置见 [部署说明](../README.zh-CN.md#部署)。
 
 凭据由 `server/security/crypto.ts` 加密。用量 API 省略保存于快照中的原始上游响应 `extra`。`DEBUG=true` 会将上游 HTTP GET 响应正文写入服务端日志，仅用于本地排查。Kimi 和 RightAPI 的自定义 Base URL 需要为公网 HTTPS 地址；保存凭据时校验地址和 DNS 解析结果，采集时再检查 URL 字面值。连接使用的 IP 未固定在保存时校验的 DNS 结果上。
 
@@ -75,6 +77,8 @@ agy 通过 `server/usage/agy-runner.ts` 执行 `agy -p /usage --output-format js
 账号重命名或换组只更新元数据。停用保留凭据和历史，并清理提醒状态。整套替换凭据会清理该账号的快照、历史和提醒；API 仍支持显式的同账号凭据更新，保留历史并重置健康提醒。OAuth 自动轮换使用版本校验保存，保留提醒状态。删除账号时清理该账号的数据。
 
 历史按时间范围读取 `snapshot_history`。图表分桶保留首尾、极值和检测到的重置点。缺失窗口、未知用量和长采样间隔断线，避免用错误的连续趋势连接数据。
+
+`scripts/export-local-usage.mjs` 在使用 CLI 的设备上将日志汇总到分钟和模型。`local_usage_reports` 保存同一设备和工具的最新报表时间与覆盖范围，`local_usage_buckets` 保存对应的 token 汇总，两者在同一事务中替换。趋势接口按浏览器计算的时间边界重新分桶。
 
 ## 通知
 

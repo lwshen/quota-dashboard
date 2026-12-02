@@ -15,6 +15,7 @@ export function Header({
   onOpenLogin,
   onRefresh,
   onManageProviders,
+  onOpenLocalUsage,
   onLogout,
 }: {
   now: number;
@@ -25,6 +26,7 @@ export function Header({
   onOpenLogin: () => void;
   onRefresh: () => void;
   onManageProviders: () => void;
+  onOpenLocalUsage: () => void;
   onLogout: () => void;
 }) {
   const { pref, t } = useI18n();
@@ -74,6 +76,7 @@ export function Header({
             <button type="button" className="btn mono" disabled={refreshing} onClick={onRefresh} title={t("header.refreshLabel")}>
               {refreshing ? t("header.refreshing") : t("header.refresh")}
             </button>
+            <button type="button" className="btn mono" onClick={onOpenLocalUsage}>{t("header.localUsage")}</button>
             <button type="button" className="btn btn-accent mono" onClick={onManageProviders}>{t("header.accounts")}</button>
             <div className="menu-anchor">
               <button type="button" className="btn mono" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>

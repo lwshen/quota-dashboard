@@ -54,6 +54,33 @@ pnpm dev
 
 能访问服务的访客都可以查看只读看板和配额历史，包括账号别名、分组和配额用量。账号身份、余额和支出仅管理员可见。如需限制整个看板的访问范围，请在反向代理或网络层控制访问。
 
+### 本地用量趋势
+
+在运行 Claude Code 或 Codex 的设备上，从仓库目录导出用量：
+
+```bash
+node scripts/export-local-usage.mjs "我的设备" > local-usage.json
+```
+
+登录看板，打开 **本地用量 → 导入用量**，选择生成的 JSON。今天按小时展示，近 7 天和近 30 天按天展示，时间使用浏览器时区。可以按设备、工具和模型筛选，并切换总 Token、非缓存输入、输出及缓存用量。
+
+脚本读取 Claude Code 的 `~/.claude/projects` 和 `~/.config/claude/projects`，以及 Codex 的 `~/.codex/sessions` 和 `~/.codex/archived_sessions`。可以通过 `CLAUDE_PROJECTS_DIR`、`CLAUDE_CONFIG_DIR` 或 `CODEX_HOME` 指定自定义目录。导出文件包含近 31 天按分钟和模型汇总的 token 数，原始会话日志保留在设备上。
+
+#### 自动上传
+
+用 `openssl rand -hex 32` 生成专用密钥，在看板服务端设置 `LOCAL_USAGE_UPLOAD_TOKEN` 并重启服务。Docker 部署将变量加入 `.env.docker` 后重新创建容器。
+
+在采集设备上设置同名环境变量为相同的密钥，然后运行：
+
+```bash
+export LOCAL_USAGE_DASHBOARD_URL=https://quota.example.com
+node scripts/export-local-usage.mjs "我的设备" --watch
+```
+
+`--watch` 启动时上传一次，程序保持运行时默认每隔 5 分钟采集并上传，失败会在下个周期重试。用 `LOCAL_USAGE_UPLOAD_INTERVAL_SECONDS` 调整间隔。用系统定时任务运行时可改用 `--upload`，每次执行只上传一次。跨设备上传时请使用 HTTPS。
+
+更新的报表按设备和工具替换上一份报表。不同设备请使用不同名称，手动导入和自动上传可共用同一设备名。打开的趋势图每 30 秒刷新，此视图仅管理员可见。
+
 ## 部署
 
 使用单个常驻进程运行后台轮询和 OAuth 续期。重启和升级时保留加密密钥及数据目录。SQLite 中的凭据使用 AES-256-GCM 加密，解密需要原来的 `APP_ENC_KEY`。

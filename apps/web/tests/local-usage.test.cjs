@@ -1,0 +1,173 @@
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
+const { test } = require("node:test");
+const { createWebLoader, webRequire } = require("./helpers/load-web.cjs");
+
+test("the local exporter deduplicates Claude and Codex records within minute buckets", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "quota-local-usage-logs-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const claudeProjects = join(root, "projects");
+  const codexSessions = join(root, "codex", "sessions");
+  mkdirSync(claudeProjects, { recursive: true });
+  mkdirSync(codexSessions, { recursive: true });
+  const minute = Math.floor(Date.now() / 60_000) - 120;
+  const timing = (offset) => new Date((minute + offset) * 60_000).toISOString();
+  const claude = {
+    timestamp: timing(0), requestId: "request", sessionId: "private-session-id",
+    message: { id: "message", model: "sonnet", content: "private prompt", usage: { input_tokens: 8, output_tokens: 6, cache_creation_input_tokens: 4, cache_read_input_tokens: 2 } },
+  };
+  writeFileSync(join(claudeProjects, "first.jsonl"), `${JSON.stringify(claude)}\n`);
+  writeFileSync(join(claudeProjects, "copy.jsonl"), `${JSON.stringify(claude)}\n{`);
+
+  const codex = (offset, input, output, cacheRead, last) => ({
+    timestamp: timing(offset), type: "event_msg", payload: {
+      type: "token_count", info: {
+        total_token_usage: { input_tokens: input, cached_input_tokens: cacheRead, output_tokens: output, total_tokens: input + output },
+        ...(last && { last_token_usage: last }),
+      },
+    },
+  });
+  const codexLog = [
+    { timestamp: timing(0), type: "turn_context", payload: { model: "gpt-codex" } },
+    codex(0, 100, 25, 50),
+    codex(1, 100, 25, 50, { input_tokens: 100, output_tokens: 25 }),
+    codex(2, 140, 32, 70),
+  ].map((entry) => JSON.stringify(entry)).join("\n");
+  writeFileSync(join(codexSessions, "test.jsonl"), codexLog);
+
+  const output = execFileSync(process.execPath, [join(__dirname, "../../../scripts/export-local-usage.mjs"), "Device A"], {
+    encoding: "utf8", env: { ...process.env, CLAUDE_PROJECTS_DIR: claudeProjects, CODEX_HOME: join(root, "codex") },
+  });
+  assert.doesNotMatch(output, /private|request|sessionId/);
+  const { reports } = JSON.parse(output);
+  assert.deepEqual(reports, [
+    { tool: "claude", from: minute, buckets: [{ minute, model: "sonnet", input: 8, output: 6, cacheWrite: 4, cacheRead: 2, total: 20 }] },
+    { tool: "codex", from: minute, buckets: [
+      { minute, model: "gpt-codex", input: 50, output: 25, cacheWrite: 0, cacheRead: 50, total: 125 },
+      { minute: minute + 2, model: "gpt-codex", input: 20, output: 7, cacheWrite: 0, cacheRead: 20, total: 47 },
+    ] },
+  ]);
+});
+
+test("local usage snapshots replace atomically, filter by model and preserve coverage gaps", (t) => {
+  const loader = createWebLoader((name) => name === "@/runtime/env" ? { ENV: { dbPath: ":memory:" } } : undefined);
+  t.after(() => loader.load("server/storage/db").db().close());
+  const { parseLocalUsageReport, parseLocalUsageBounds, readLocalUsageTrend, saveLocalUsageReport } = loader.load("server/storage/local-usage");
+  const start = 30_000_000;
+  const now = (start + 160) * 60_000;
+  const bucket = (minute, model, total) => ({ minute, model, input: total, output: 0, cacheWrite: 0, cacheRead: 0, total });
+  const report = {
+    version: 1, source: "Device A", capturedAt: now,
+    reports: [{ tool: "claude", from: start + 30, buckets: [bucket(start + 30, "sonnet", 500), bucket(start + 150, "opus", 40)] }],
+  };
+  const bounds = parseLocalUsageBounds([start, start + 60, start + 120, start + 180, start + 240].join(","));
+  assert.equal(parseLocalUsageBounds(`${start},${start + 59}`), null);
+  assert.deepEqual(parseLocalUsageReport(report, now), report);
+  assert.equal(saveLocalUsageReport(report, now), 1);
+  assert.equal(saveLocalUsageReport(report, now + 2), 0);
+
+  const all = readLocalUsageTrend(bounds, { source: null, tool: null, model: null });
+  assert.deepEqual(all.points.map((point) => [point.tokens?.total, point.partial]), [[500, true], [0, false], [40, true], [undefined, true]]);
+  assert.deepEqual(all.models, ["opus", "sonnet"]);
+  const opus = readLocalUsageTrend(bounds, { source: "Device A", tool: "claude", model: "opus" });
+  assert.deepEqual(opus.points.map((point) => point.tokens?.total), [undefined, 0, 40, undefined]);
+
+  report.reports[0].buckets = [bucket(start + 150, "opus", 55)];
+  assert.equal(saveLocalUsageReport({ ...report, capturedAt: now - 1 }, now), 0);
+  assert.equal(saveLocalUsageReport({ ...report, capturedAt: now + 1 }, now + 1), 1);
+  assert.deepEqual(readLocalUsageTrend(bounds, { source: null, tool: null, model: null }).points.map((point) => point.tokens?.total),
+    [undefined, 0, 55, undefined]);
+  report.reports[0].buckets.push(report.reports[0].buckets[0]);
+  assert.equal(parseLocalUsageReport(report, now), null);
+});
+
+test("the device token authorizes only the upload endpoint", async (t) => {
+  const token = "synthetic-usage-upload-token";
+  const env = { dbPath: ":memory:", dashboardPassword: "test-only", localUsageUploadToken: "" };
+  const loader = createWebLoader((name) => name === "@/runtime/env" ? { ENV: env } : undefined);
+  const { POST } = loader.load("app/api/local-usage/upload/route");
+  const { NextRequest } = webRequire("next/server");
+  const { middleware } = loader.load("middleware");
+  const url = "http://localhost/api/local-usage";
+  const headers = { authorization: `Bearer ${token}` };
+  const capturedAt = Date.now();
+  const report = { version: 1, source: "Device A", capturedAt, reports: [{ tool: "claude", from: Math.floor(capturedAt / 60_000), buckets: [] }] };
+  const upload = (options = {}) => new Request(`${url}/upload`, { method: "POST", body: JSON.stringify(report), ...options });
+  assert.equal((await POST(upload({ headers }))).status, 503);
+  env.localUsageUploadToken = token;
+  assert.equal((await POST(upload())).status, 401);
+  assert.equal((await POST(upload({ headers: { authorization: "Bearer incorrect" } }))).status, 401);
+  assert.equal((await POST(upload({ headers, body: "{" }))).status, 400);
+  assert.equal((await POST(upload({ headers: { ...headers, "content-length": `${17 * 1024 * 1024}` } }))).status, 413);
+  const block = new Uint8Array(1024 * 1024);
+  const body = new ReadableStream({ start(controller) { for (let i = 0; i < 17; i++) controller.enqueue(block); controller.close(); } });
+  assert.equal((await POST(upload({ headers, body, duplex: "half" }))).status, 413);
+
+  t.after(() => loader.load("server/storage/db").db().close());
+  assert.deepEqual(await (await POST(upload({ headers }))).json(), { source: "Device A", updated: 1 });
+  assert.deepEqual(await (await POST(upload({ headers }))).json(), { source: "Device A", updated: 0 });
+  assert.equal((await middleware(new NextRequest(url, { headers }))).status, 401);
+  assert.equal((await middleware(new NextRequest(url, { headers, method: "POST" }))).status, 401);
+  assert.equal((await middleware(new NextRequest(`${url}/upload`, { headers }))).status, 401);
+  assert.equal((await middleware(new NextRequest(`${url}/upload`, { headers, method: "POST" }))).status, 200);
+});
+
+test("today's bounds cover the whole day so future hours render as upcoming", () => {
+  const { buildLocalUsageBounds, MINUTE_MS } = createWebLoader().load("shared/local-usage");
+  const now = new Date(2026, 11, 1, 15, 42);
+  const bounds = buildLocalUsageBounds("today", now);
+  assert.equal(bounds.length, 25);
+  assert.equal(bounds[0] * MINUTE_MS, new Date(2026, 11, 1).getTime());
+  assert.equal(bounds.at(-1) - bounds[0], 24 * 60);
+  assert.equal(buildLocalUsageBounds("7d", now).length, 8);
+});
+
+test("the local usage chart separates future, gap, zero, partial and peak buckets", () => {
+  const { buildLocalUsageChart, compactTokens, niceAxisTop, MINUTE_MS } = createWebLoader().load("shared/local-usage");
+  const start = 30_000_000;
+  const bounds = [0, 1, 2, 3, 4, 5].map((hour) => start + hour * 60);
+  const tokens = (total) => ({ input: total / 2, output: 0, cacheWrite: 0, cacheRead: total / 2, total });
+  const points = [
+    { minute: bounds[0], tokens: tokens(1200), partial: false },
+    { minute: bounds[1], tokens: null, partial: true },
+    { minute: bounds[2], tokens: tokens(0), partial: false },
+    { minute: bounds[3], tokens: tokens(400), partial: true },
+    { minute: bounds[4], tokens: null, partial: true },
+  ];
+  // "now" falls inside the fourth bucket; the fifth has not started.
+  const now = (bounds[3] + 30) * MINUTE_MS;
+  const chart = buildLocalUsageChart(points, bounds, "total", now);
+  assert.deepEqual(chart.columns.map((column) => [column.state, column.value, column.partial, column.current]), [
+    ["value", 1200, false, false],
+    ["gap", null, false, false],
+    ["zero", 0, false, false],
+    ["value", 400, true, true],
+    ["future", null, false, false],
+  ]);
+  assert.equal(chart.total, 1600);
+  assert.equal(chart.peakIndex, 0);
+  assert.equal(chart.axisTop, 2000);
+  assert.equal(chart.hasData, true);
+  assert.equal(buildLocalUsageChart(points, bounds, "output", now).peakIndex, -1);
+  assert.equal(buildLocalUsageChart([points[1], points[4]], bounds, "total", now).hasData, false);
+
+  assert.deepEqual([999, 118_000, 3_124_880, 26_800_000, 2_500_000_000].map(compactTokens), ["999", "118K", "3.1M", "27M", "2.5B"]);
+  assert.deepEqual([0, 9_034_880, 26_800_000].map(niceAxisTop), [2, 10_000_000, 40_000_000]);
+});
+
+test("an idle current bucket with an upload inside it counts as zero so far", () => {
+  const { buildLocalUsageChart, MINUTE_MS } = createWebLoader().load("shared/local-usage");
+  const bounds = [30_000_000, 30_000_060];
+  const points = [{ minute: bounds[0], tokens: null, partial: true }];
+  const now = (bounds[0] + 40) * MINUTE_MS;
+  const before = (bounds[0] - 5) * MINUTE_MS;
+  const inside = (bounds[0] + 30) * MINUTE_MS;
+  assert.equal(buildLocalUsageChart(points, bounds, "total", now, before).columns[0].state, "gap");
+  assert.deepEqual(
+    (({ state, value, partial }) => ({ state, value, partial }))(buildLocalUsageChart(points, bounds, "total", now, inside).columns[0]),
+    { state: "zero", value: 0, partial: true },
+  );
+});

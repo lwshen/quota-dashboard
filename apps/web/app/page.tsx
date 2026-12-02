@@ -13,6 +13,7 @@ import { deriveCardState } from "@/shared/card-state";
 import { localizeTitle, splitLabel, type BadgeTone } from "@/shared/format";
 
 const UsageHistoryDialog = dynamic(() => import("@/components/dashboard/UsageHistoryDialog").then((module) => module.UsageHistoryDialog));
+const LocalUsageDialog = dynamic(() => import("@/components/dashboard/LocalUsageDialog").then((module) => module.LocalUsageDialog));
 
 export default function Home() {
   const { lang, t } = useI18n();
@@ -27,6 +28,7 @@ export default function Home() {
   const [refreshing, setRefreshing] = useState(false);
   const [historyProvider, setHistoryProvider] = useState<string | null>(null);
   const [group, setGroup] = useState<string | null>(null);
+  const [showLocalUsage, setShowLocalUsage] = useState(false);
 
   const loadUsage = useCallback(async () => {
     try {
@@ -82,6 +84,7 @@ export default function Home() {
       setAuthed(false);
       setManagement(null);
       setHistoryProvider(null);
+      setShowLocalUsage(false);
       // Re-fetch so account identity (balance / email) drops from the public view.
       loadUsage();
     }
@@ -118,6 +121,7 @@ export default function Home() {
           onOpenLogin={() => setShowLogin(true)}
           onRefresh={refreshNow}
           onManageProviders={() => setManagement({})}
+          onOpenLocalUsage={() => setShowLocalUsage(true)}
           onLogout={logout}
         />
 
@@ -170,6 +174,9 @@ export default function Home() {
       </div>
 
       {showLogin && <LoginModal onClose={() => setShowLogin(false)} onSuccess={onLoginSuccess} />}
+
+      {authed && showLocalUsage && <LocalUsageDialog onClose={() => setShowLocalUsage(false)}
+        onSignIn={() => { setShowLocalUsage(false); setShowLogin(true); }} />}
 
       {selectedHistoryProvider && (
         <UsageHistoryDialog key={selectedHistoryProvider.accountId} accountId={selectedHistoryProvider.accountId!}
