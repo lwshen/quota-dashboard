@@ -19,8 +19,14 @@ test("the local exporter deduplicates Claude and Codex records within minute buc
     timestamp: timing(0), requestId: "request", sessionId: "private-session-id",
     message: { id: "message", model: "sonnet", content: "private prompt", usage: { input_tokens: 8, output_tokens: 6, cache_creation_input_tokens: 4, cache_read_input_tokens: 2 } },
   };
-  writeFileSync(join(claudeProjects, "first.jsonl"), `${JSON.stringify(claude)}\n`);
-  writeFileSync(join(claudeProjects, "copy.jsonl"), `${JSON.stringify(claude)}\n{`);
+  // A streaming message is logged several times under one ID while its output count grows. Only
+  // the final count may be kept, including when a copy taken mid-stream holds only a partial record.
+  const streamed = (output) => JSON.stringify({
+    timestamp: timing(1), requestId: "streamed-request",
+    message: { id: "streamed", model: "sonnet", usage: { input_tokens: 3, output_tokens: output, cache_read_input_tokens: 100 } },
+  });
+  writeFileSync(join(claudeProjects, "first.jsonl"), [JSON.stringify(claude), streamed(1), streamed(40)].join("\n"));
+  writeFileSync(join(claudeProjects, "copy.jsonl"), `${JSON.stringify(claude)}\n${streamed(1)}\n{`);
 
   const codex = (offset, input, output, cacheRead, last) => ({
     timestamp: timing(offset), type: "event_msg", payload: {
@@ -44,7 +50,10 @@ test("the local exporter deduplicates Claude and Codex records within minute buc
   assert.doesNotMatch(output, /private|request|sessionId/);
   const { reports } = JSON.parse(output);
   assert.deepEqual(reports, [
-    { tool: "claude", from: minute, buckets: [{ minute, model: "sonnet", input: 8, output: 6, cacheWrite: 4, cacheRead: 2, total: 20 }] },
+    { tool: "claude", from: minute, buckets: [
+      { minute, model: "sonnet", input: 8, output: 6, cacheWrite: 4, cacheRead: 2, total: 20 },
+      { minute: minute + 1, model: "sonnet", input: 3, output: 40, cacheWrite: 0, cacheRead: 100, total: 143 },
+    ] },
     { tool: "codex", from: minute, buckets: [
       { minute, model: "gpt-codex", input: 50, output: 25, cacheWrite: 0, cacheRead: 50, total: 125 },
       { minute: minute + 2, model: "gpt-codex", input: 20, output: 7, cacheWrite: 0, cacheRead: 20, total: 47 },
