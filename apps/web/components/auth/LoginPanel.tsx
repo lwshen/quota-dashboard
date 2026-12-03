@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useI18n } from "@/client/i18n";
+import { renderFeedback, type FeedbackText } from "@/shared/feedback";
 import { BrandMark } from "@/components/layout/BrandMark";
 import { LangSwitch } from "@/components/layout/LangSwitch";
 
@@ -12,10 +13,10 @@ export function LoginPanel({ onSuccess, onBack, titleId = "login-title" }: {
   onBack: () => void;
   titleId?: string;
 }) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [password, setPassword] = useState("");
   const [visible, setVisible] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ code: string; message: FeedbackText } | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent) {
@@ -23,7 +24,7 @@ export function LoginPanel({ onSuccess, onBack, titleId = "login-title" }: {
     if (busy) return;
     const pw = password.trim();
     if (!pw) {
-      setError(`ERR_REQUIRED :: ${t("login.required")}`);
+      setError({ code: "ERR_REQUIRED", message: { key: "login.required" } });
       return;
     }
     setBusy(true);
@@ -38,12 +39,12 @@ export function LoginPanel({ onSuccess, onBack, titleId = "login-title" }: {
         onSuccess();
         return;
       }
-      // 401 is a wrong password; other statuses (rate limit, auth not configured) carry the
-      // server's own message, which stays in the server's language.
       const j = await res.json().catch(() => ({}));
-      setError(res.status === 401 ? `ERR_AUTH_DENIED :: ${t("login.failed")}` : `ERR_AUTH_${res.status} :: ${j.error ?? t("login.failed")}`);
+      setError(res.status === 401
+        ? { code: "ERR_AUTH_DENIED", message: { key: "login.failed" } }
+        : { code: `ERR_AUTH_${res.status}`, message: j.error ?? { key: "login.failed" } });
     } catch {
-      setError(`ERR_NETWORK :: ${t("login.network")}`);
+      setError({ code: "ERR_NETWORK", message: { key: "login.network" } });
     } finally {
       setBusy(false);
     }
@@ -75,7 +76,7 @@ export function LoginPanel({ onSuccess, onBack, titleId = "login-title" }: {
             </button>
           </div>
         </div>
-        {error ? <div id="login-error" className="alert danger mono" role="alert">{error}</div> : null}
+        {error ? <div id="login-error" className="alert danger mono" role="alert">{error.code} :: {renderFeedback(error.message, lang)}</div> : null}
         <div className="auth-actions">
           <button type="submit" className="btn-solid mono" disabled={busy}>{busy ? t("login.submitting") : t("login.submit")}</button>
           <button type="button" className="btn btn-quiet mono" onClick={onBack}>{t("login.back")}</button>

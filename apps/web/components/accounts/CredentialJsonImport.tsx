@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useI18n } from "@/client/i18n";
+import { errorFeedback, renderFeedback, type FeedbackText } from "@/shared/feedback";
 import { MAX_CREDENTIAL_IMPORT_BYTES, parseCredentialJson, type JsonCredentialProvider } from "@/shared/credential-import";
 
 export function CredentialJsonImport({ provider, busy, onBusyChange, onImported }: {
@@ -10,10 +11,10 @@ export function CredentialJsonImport({ provider, busy, onBusyChange, onImported 
   onBusyChange: (busy: boolean) => void;
   onImported: (fields: Record<string, string>) => void;
 }) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [method, setMethod] = useState<"file" | "text">("file");
   const [source, setSource] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<FeedbackText | null>(null);
   const reading = useRef(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const path = provider === "claude"
@@ -25,7 +26,6 @@ export function CredentialJsonImport({ provider, busy, onBusyChange, onImported 
   const id = `${provider}-json-import`;
 
   function apply(source: string) {
-    // Parser messages stay in Chinese (shared with tests); they are shown verbatim.
     const fields = parseCredentialJson(provider, source);
     onImported(fields);
     setSource("");
@@ -55,9 +55,9 @@ export function CredentialJsonImport({ provider, busy, onBusyChange, onImported 
           setError(null);
           onBusyChange(true);
           try {
-            if (file.size > MAX_CREDENTIAL_IMPORT_BYTES) throw new Error(t("json.tooLarge"));
+            if (file.size > MAX_CREDENTIAL_IMPORT_BYTES) { setError({ key: "json.tooLarge" }); return; }
             apply(await file.text());
-          } catch (e) { setError(e instanceof Error ? e.message : t("json.readFailed")); }
+          } catch (e) { setError(errorFeedback(e, "json.readFailed")); }
           finally { input.value = ""; reading.current = false; onBusyChange(false); }
         }} />
     </div> : <div className="field-block">
@@ -71,10 +71,10 @@ export function CredentialJsonImport({ provider, busy, onBusyChange, onImported 
         <button type="button" className="btn mono" disabled={busy || !source.trim()} onClick={() => {
           if (busy || reading.current) return;
           try { apply(source); }
-          catch (e) { setError(e instanceof Error ? e.message : t("json.parseFailed")); textarea.current?.focus(); }
+          catch (e) { setError(errorFeedback(e, "json.parseFailed")); textarea.current?.focus(); }
         }}>{t("json.apply")}</button>
       </div>
     </div>}
-    {error && <p className="field-error" id={`${id}-error`} role="alert">{error}</p>}
+    {error && <p className="field-error" id={`${id}-error`} role="alert">{renderFeedback(error, lang)}</p>}
   </section>;
 }

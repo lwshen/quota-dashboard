@@ -3,7 +3,7 @@
 // Server callers (notifications, usage history) use the default Chinese output, so every
 // `lang` parameter defaults to "zh" and translation happens at display time only.
 import type { ProviderCostSnapshot } from "@quota/core";
-import { CODEX_PLAN_NAMES, type Lang } from "@/shared/i18n";
+import { CODEX_PLAN_NAMES, localizeSource, type Lang } from "@/shared/i18n";
 
 export function formatCost(cost: ProviderCostSnapshot, lang: Lang = "zh"): string {
   const unit = cost.currencyCode ? ` ${cost.currencyCode}` : "";
@@ -134,7 +134,7 @@ const TITLE_FRAGMENTS_EN: [RegExp, string][] = [
   [/5小时窗口/g, "5h window"], [/7天窗口/g, "7d window"], [/主窗口/g, "Primary window"], [/次窗口/g, "Secondary window"],
   [/模型窗口/g, "Model window"], [/周用量/g, "Weekly usage"], [/月用量/g, "Monthly usage"], [/月总用量/g, "Monthly total"],
   [/额度用量/g, "Credits usage"], [/(\d+)小时速率/g, "$1h rate limit"], [/(\d+)分钟速率/g, "$1m rate limit"], [/速率/g, "Rate limit"],
-  [/5小时/g, "5h"], [/每周/g, "Weekly"], [/订阅/g, "plan"], [/中转余额/g, "Gateway balance"], [/周期已用/g, "Period used"], [/月度额度/g, "Monthly credits"], [/已用/g, "used"], [/余额/g, "Balance"], [/额度/g, "Credits"],
+  [/5小时/g, "5h"], [/每周/g, "Weekly"], [/订阅/g, "plan"], [/预付余额/g, localizeSource("预付余额", "en")], [/中转余额/g, "Gateway balance"], [/周期已用/g, "Period used"], [/月度额度/g, "Monthly credits"], [/已用/g, "used"], [/余额/g, "Balance"], [/额度/g, "Credits"],
 ];
 
 /** Display-time English for window / series titles that adapters emit in Chinese. */
@@ -144,7 +144,7 @@ export function localizeTitle(title: string, lang: Lang): string {
 }
 
 // Credential field labels come from provider descriptors in Chinese; translate their
-// parenthetical notes for English display. Help texts stay as the descriptors define them.
+// parenthetical notes for English display. Known descriptor help is localized below.
 const FIELD_LABEL_EN: [RegExp, string][] = [
   [/（可选，用于自动刷新）/g, " (optional, for auto refresh)"], [/（可选，用于自动续期）/g, " (optional, for auto renewal)"],
   [/（自动续期时必填）/g, " (required for auto renewal)"], [/（推荐）/g, " (recommended)"], [/（可选）/g, " (optional)"],
@@ -156,11 +156,11 @@ export function localizeFieldLabel(label: string, lang: Lang): string {
   return FIELD_LABEL_EN.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), label);
 }
 
-/** Display-time English for the common "<file> 里的 <key>" credential help pattern; other help stays as written. */
+/** Display-time English for the common "<file> 里的 <key>" credential help pattern; and provider-specific guidance. */
 export function localizeFieldHelp(help: string, lang: Lang): string {
   if (lang === "zh") return help;
   const m = help.match(/^(\S+) 里的 (\S+)$/);
-  return m ? `${m[2]} in ${m[1]}` : help;
+  return m ? `${m[2]} in ${m[1]}` : localizeSource(help, lang);
 }
 
 /** Extract a `used/limit` fraction from a reset description (e.g. "Rate: 100/100 per 5h" → "100/100"). */
@@ -178,10 +178,18 @@ const VALUE_LABELS: Record<string, { zh: string; en: string }> = {
 };
 
 export function formatCodexIdentity(text: string, lang: Lang): string {
-  return text.replace(/^Plan: (\w+)(?= · |$)/, (original, id: string) => {
+  const details = lang === "en"
+    ? text.replace(/(^| · )(重置次数|当前可用)(?=: )/g, (_, prefix, label) => prefix + localizeSource(label, lang))
+    : text;
+  return details.replace(/^Plan: (\w+)(?= · |$)/, (original, id: string) => {
     const name = CODEX_PLAN_NAMES.get(id.toLowerCase());
     return name ? `${PLAN_LABEL[lang]}: ${name}` : original;
   });
+}
+
+export function formatRightApiIdentity(text: string, lang: Lang): string {
+  if (lang === "zh") return text;
+  return text.replace(/( · )(待入账|并发|账号已封禁)(?= |$)/g, (_, prefix, label) => prefix + localizeSource(label, lang));
 }
 
 /** Parse a freeform identity string like "Balance: $128.40 · $5 in deficit" into a value block. */
