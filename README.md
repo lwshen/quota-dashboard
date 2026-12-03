@@ -62,7 +62,7 @@ From the repository directory on a device running Claude Code or Codex, export i
 node scripts/export-local-usage.mjs "My device" > local-usage.json
 ```
 
-Sign in to the dashboard, open **本地用量** (Local usage), and choose **导入用量** (Import usage). The view shows today's hourly usage and daily usage for the last 7 or 30 days in the browser's timezone. Filter by device, tool, or model and switch between total, uncached input, output, and cache token counts.
+Sign in to the dashboard, open **本地用量** (Local usage), and choose **导入用量** (Import usage). Choose today, the last 7 or 30 days, month to date, or custom start and end times up to 32 days apart in the browser’s timezone. Click a day or hour to inspect its usage and return using **Previous range**. View estimated USD costs by model or expand a date under **By day**. Estimates use standard API rates from the bundled LiteLLM price snapshot. Filter by device, tool, or model and switch between total, uncached input, output, and cache token counts.
 
 The script reads `~/.claude/projects` and `~/.config/claude/projects` for Claude Code, and `~/.codex/sessions` and `~/.codex/archived_sessions` for Codex. Set `CLAUDE_PROJECTS_DIR`, `CLAUDE_CONFIG_DIR`, or `CODEX_HOME` for custom paths. The export contains up to 31 days of token counts grouped by minute and model. The original session logs stay on the device.
 

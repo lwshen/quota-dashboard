@@ -62,7 +62,7 @@ pnpm dev
 node scripts/export-local-usage.mjs "我的设备" > local-usage.json
 ```
 
-登录看板，打开 **本地用量 → 导入用量**，选择生成的 JSON。今天按小时展示，近 7 天和近 30 天按天展示，时间使用浏览器时区。可以按设备、工具和模型筛选，并切换总 Token、非缓存输入、输出及缓存用量。
+登录看板，打开 **本地用量 → 导入用量**，选择生成的 JSON。支持今天、近 7 天、近 30 天、本月至今和自定义起止时刻（最长 32 天），均按浏览器时区统计。点击日柱或小时柱可查看该时段的明细，点击「上一级时段」可返回。费用按内置 LiteLLM 价格表的标准 API 费率估算，可按模型查看，也可切到「按天」展开每天的模型明细。可以按设备、工具和模型筛选，并切换总 Token、非缓存输入、输出及缓存用量。
 
 脚本读取 Claude Code 的 `~/.claude/projects` 和 `~/.config/claude/projects`，以及 Codex 的 `~/.codex/sessions` 和 `~/.codex/archived_sessions`。可以通过 `CLAUDE_PROJECTS_DIR`、`CLAUDE_CONFIG_DIR` 或 `CODEX_HOME` 指定自定义目录。导出文件包含近 31 天按分钟和模型汇总的 token 数，原始会话日志保留在设备上。
 
