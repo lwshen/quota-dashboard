@@ -180,7 +180,7 @@ export default function Home() {
 
       {selectedHistoryProvider && (
         <UsageHistoryDialog key={selectedHistoryProvider.accountId} accountId={selectedHistoryProvider.accountId!}
-          title={selectedHistoryProvider.alias ?? selectedHistoryProvider.label}
+          title={selectedHistoryProvider.alias ?? localizeTitle(selectedHistoryProvider.label, lang)}
           subtitle={(({ name, tag }) => (tag ? `${name} · ${localizeTitle(tag, lang)}` : name))(splitLabel(selectedHistoryProvider.label))}
           authed={authed} onClose={() => setHistoryProvider(null)} />
       )}

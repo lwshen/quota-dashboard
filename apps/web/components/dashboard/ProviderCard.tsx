@@ -1,7 +1,8 @@
 import { useI18n } from "@/client/i18n";
+import { localizeError } from "@/shared/feedback";
 import { LedMeter } from "@/components/dashboard/LedMeter";
 import { deriveCardState, type ProviderView } from "@/shared/card-state";
-import { formatCodexIdentity, formatCost, formatTimeOfDay, localizeTitle, parseValueBlock, splitLabel } from "@/shared/format";
+import { formatCodexIdentity, formatRightApiIdentity, formatCost, formatTimeOfDay, localizeTitle, parseValueBlock, splitLabel } from "@/shared/format";
 import { intlLocale } from "@/shared/i18n";
 
 export type { ProviderView } from "@/shared/card-state";
@@ -34,7 +35,7 @@ export function ProviderCard({
   const loginMethod = s?.identity?.loginMethod;
   const loginText = loginMethod && (view.provider === "codex" || view.provider === "codex2")
     ? formatCodexIdentity(loginMethod, lang)
-    : loginMethod;
+    : loginMethod && view.provider === "rightapi" ? formatRightApiIdentity(loginMethod, lang) : loginMethod;
   const email = s?.identity?.accountEmail ?? null;
   const cost = s?.providerCost ?? null;
   const resetCreditsExpireAt = s?.identity?.resetCreditsExpireAt;
@@ -59,7 +60,7 @@ export function ProviderCard({
       <div className="qrow-body">
         {body === "error" ? (
           <p className="row-error mono">
-            {state.rateLimited ? `ERR_RATE_LIMIT :: ${t("row.errRateLimit")}` : `ERR_FETCH :: ${view.error}`}
+            {state.rateLimited ? `ERR_RATE_LIMIT :: ${t("row.errRateLimit")}` : `ERR_FETCH :: ${localizeError(view.error ?? "", lang)}`}
           </p>
         ) : body === "windows" ? (
           <>
@@ -121,7 +122,7 @@ export function ProviderCard({
         <div className="qrow-actions mono">
           {onHistory ? (
             <button type="button" className="linkbtn underline" onClick={() => onHistory(id)}
-              aria-label={t("row.historyLabel", { name: view.alias ?? view.label })}>{t("row.history")}</button>
+              aria-label={t("row.historyLabel", { name: view.alias ?? localizeTitle(view.label, lang) })}>{t("row.history")}</button>
           ) : null}
           {authed && onConfigure ? (
             <button type="button" className={`linkbtn${badge.key === "limited" ? " danger" : ""}`} onClick={() => onConfigure(id)}>

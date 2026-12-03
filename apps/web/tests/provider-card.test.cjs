@@ -65,7 +65,7 @@ test("Codex cards display Business Premium across both languages and layouts", (
       for (const lang of ["zh", "en"]) {
         const html = render(snapshot, lang);
         assert.match(html, /Business Premium/);
-        assert.match(html, /重置次数: 2/);
+        assert.match(html, lang === "zh" ? /重置次数: 2/ : /Reset credits: 2/);
         assert.doesNotMatch(html, /self_serve_business_prolite/);
       }
     }
@@ -105,4 +105,45 @@ test("Codex cards show reset-credit expiry in local time with and without quota 
       }
     }
   }
+});
+
+test("English cards translate stored RightAPI balance details without changing the currency", () => {
+  const html = render({ provider: "rightapi", identity: {
+    loginMethod: "Balance: ¥30.00 · 待入账 ¥4.00 · 账号已封禁 · RPM 3 · 并发 2",
+  } }, "en");
+  assert.match(html, /Pending ¥4\.00 · Account banned · RPM 3 · Concurrent requests 2/);
+  assert.doesNotMatch(html, /\p{Script=Han}/u);
+});
+
+test("English credential forms localize descriptor help, accessible names, CLI commands and stored errors", () => {
+  const { AddCredentialForm } = load("components/accounts/AddCredentialForm.tsx");
+  for (const id of core.ALL_PROVIDERS) {
+    const form = React.createElement(AddCredentialForm, {
+      provider: { ...core.getDescriptor(id), enabled: true }, accountId: "example",
+      credential: { configuredKeys: [], fetchError: "agy 查询超时" },
+      onBusyChange() {}, onSaved: async () => {},
+    });
+    const html = renderToStaticMarkup(React.createElement(I18nProvider, { initialLang: "en", initialPref: "en" }, form));
+    assert.match(html, /The agy request timed out/);
+    assert.doesNotMatch(html, /\p{Script=Han}/u, id);
+    if (id === "agy") assert.match(html, /&lt;container-name&gt; node scripts\/agy-login.mjs example/);
+  }
+});
+
+test("form feedback resolves stored diagnostics and placeholders in the active language", () => {
+  const { localizeError, renderFeedback } = load("shared/feedback.ts");
+  for (const [source, expected] of [
+    ["access_token 必须是字符串", "access_token must be a string."],
+    ["tokens 必须是一个凭据对象", "tokens must be a credential object."],
+    ["请填写 Refresh Token（可选）", "Enter Refresh Token (optional)"],
+    ["Base URL 不被接受: 无法解析主机: example.test", "Base URL rejected: Could not resolve host: example.test"],
+    ["Grok 账单接口拒绝访问，请检查账户权限 (403)", "Grok billing denied access. Check the account permissions. (403)"],
+    ["upstream trace 123", "upstream trace 123"],
+  ]) {
+    assert.equal(localizeError(source, "en"), expected);
+    assert.equal(localizeError(source, "zh"), source);
+  }
+  const message = { key: "cred.savedFetchFailed", vars: { saved: { key: "cred.saved" }, error: "agy 查询超时" } };
+  assert.match(renderFeedback(message, "zh"), /agy 查询超时/);
+  assert.match(renderFeedback(message, "en"), /Credentials saved, but fetching usage failed: The agy request timed out/);
 });

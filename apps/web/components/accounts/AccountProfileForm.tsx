@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useI18n } from "@/client/i18n";
 import { localizeTitle, splitLabel } from "@/shared/format";
+import { errorFeedback, renderFeedback, type FeedbackText } from "@/shared/feedback";
 import type { MessageKey } from "@/shared/i18n";
 import type { AccountMeta, ProviderMeta } from "@/shared/provider-management";
 
@@ -24,7 +25,7 @@ export function AccountProfileForm({ account, providers, groups, initialGroup = 
   const [group, setGroup] = useState(account?.groupName ?? initialGroup);
   const [busy, setBusy] = useState(false);
   const [createdAccount, setCreatedAccount] = useState<AccountMeta | null>(null);
-  const [feedback, setFeedback] = useState<{ error?: boolean; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ error?: boolean; text: FeedbackText } | null>(null);
   const pending = useRef(false);
   const feedbackRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => { if (feedback) feedbackRef.current?.focus(); }, [feedback]);
@@ -45,13 +46,13 @@ export function AccountProfileForm({ account, providers, groups, initialGroup = 
         body: JSON.stringify(account ? { accountId: account.id, alias, groupName: group } : { provider, alias, groupName: group }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? t("acct.saveFailed"));
+      if (!res.ok) throw new Error(data.error);
       saved = true;
       if (!account) setCreatedAccount(data.account);
       await onSaved(data.account);
-      setFeedback({ text: t("profile.saved") });
+      setFeedback({ text: { key: "profile.saved" } });
     } catch (e) {
-      setFeedback({ error: true, text: saved ? t("profile.savedReloadFailed") : e instanceof Error ? e.message : t("acct.saveFailed") });
+      setFeedback({ error: true, text: saved ? { key: "profile.savedReloadFailed" } : errorFeedback(e, "acct.saveFailed") });
     } finally { pending.current = false; setBusy(false); onBusyChange(false); }
   }
 
@@ -71,7 +72,7 @@ export function AccountProfileForm({ account, providers, groups, initialGroup = 
       <datalist id="account-groups">{groups.map((name) => <option key={name} value={name} />)}</datalist>
     </div>
   );
-  const message = feedback && <p ref={feedbackRef} tabIndex={-1} className={`feedback${feedback.error ? " error" : ""}`} role={feedback.error ? "alert" : "status"}>{feedback.text}</p>;
+  const message = feedback && <p ref={feedbackRef} tabIndex={-1} className={`feedback${feedback.error ? " error" : ""}`} role={feedback.error ? "alert" : "status"}>{renderFeedback(feedback.text, lang)}</p>;
 
   if (account) {
     return (

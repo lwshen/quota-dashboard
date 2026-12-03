@@ -42,6 +42,7 @@ export function I18nProvider({ initialPref, initialLang, children }: {
 
   useEffect(() => {
     document.documentElement.lang = htmlLang(lang);
+    document.querySelector('meta[name="description"]')?.setAttribute("content", translator(lang)("header.subtitle"));
   }, [lang]);
 
   const setPref = useCallback((next: LangPref) => {

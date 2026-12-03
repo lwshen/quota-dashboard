@@ -5,7 +5,8 @@ import { parseGrokAuthFile, type GrokAuthImport } from "@quota/core/grok-auth";
 import { useI18n } from "@/client/i18n";
 import { credentialStatus, type CredentialFieldMeta, type CredentialMeta, type ProviderMeta } from "@/shared/provider-management";
 import { agyLoginCommands } from "@/shared/agy";
-import { formatTimeOfDay, localizeFieldHelp, localizeFieldLabel } from "@/shared/format";
+import { formatTimeOfDay, localizeFieldHelp, localizeFieldLabel, localizeTitle } from "@/shared/format";
+import { errorFeedback, localizeError, renderFeedback, type FeedbackText } from "@/shared/feedback";
 import { CredentialJsonImport } from "@/components/accounts/CredentialJsonImport";
 
 const STATUS_BADGE = { success: "good", error: "danger", muted: "muted" } as const;
@@ -21,8 +22,8 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
   const [fields, setFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [feedback, setFeedback] = useState<{ text: string; error?: boolean } | null>(null);
+  const [errors, setErrors] = useState<Record<string, string | true>>({});
+  const [feedback, setFeedback] = useState<{ text: FeedbackText; error?: boolean } | null>(null);
   const [accounts, setAccounts] = useState<GrokAuthImport[]>([]);
   const [scope, setScope] = useState("");
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
@@ -35,7 +36,7 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
   const hasFields = provider.credentialFields.length > 0;
   // A fieldless provider only needs a credentials row to be polled.
   const canEnable = !hasFields && !credential;
-  const loginCommands = agyLoginCommands(accountId ?? provider.provider);
+  const loginCommands = agyLoginCommands(accountId ?? provider.provider, lang);
   const label = (field: CredentialFieldMeta) => localizeFieldLabel(field.label, lang);
   const lastSync = formatTimeOfDay(credential?.fetchedAt);
 
@@ -61,21 +62,21 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
 
   async function reloadAfterSave() {
     try { await onSaved(); }
-    catch { setFeedback({ text: t("cred.reloadFailed"), error: true }); }
+    catch { setFeedback({ text: { key: "cred.reloadFailed" }, error: true }); }
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (pending.current) return;
-    const invalid: Record<string, string> = {};
+    const invalid: Record<string, true> = {};
     for (const field of provider.credentialFields) {
       if (field.required && !fields[field.key]?.trim()) {
-        invalid[field.key] = t("cred.fieldRequired", { label: label(field) });
+        invalid[field.key] = true;
       }
     }
     setErrors(invalid);
     if (Object.keys(invalid).length) {
-      setFeedback({ text: t("cred.checkFields"), error: true });
+      setFeedback({ text: { key: "cred.checkFields" }, error: true });
       return;
     }
     setWorking(true);
@@ -89,20 +90,20 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
       if (!res.ok) {
         setErrors(data.fieldErrors ?? {});
         if (Object.keys(data.fieldErrors ?? {}).some((key) => extraFields.some((f) => f.key === key))) setAdvanced(true);
-        throw new Error(data.error ?? t("cred.saveFailed"));
+        throw new Error(data.error);
       }
       setFields({});
       setRevealed({});
       setAccounts([]);
       setScope("");
-      const saved = hasFields ? t("cred.saved") : t("cred.enabledQuery");
+      const saved: FeedbackText = { key: hasFields ? "cred.saved" : "cred.enabledQuery" };
       setFeedback(data.disabled
-        ? { text: t("cred.savedDisabled", { saved }) }
+        ? { text: { key: "cred.savedDisabled", vars: { saved } } }
         : data.result?.error
-          ? { text: t("cred.savedFetchFailed", { saved, error: data.result.error }), error: true }
-          : { text: t("cred.savedFetched", { saved }) });
+          ? { text: { key: "cred.savedFetchFailed", vars: { saved, error: data.result.error } }, error: true }
+          : { text: { key: "cred.savedFetched", vars: { saved } } });
       await reloadAfterSave();
-    } catch (e) { setFeedback({ text: e instanceof Error ? e.message : t("cred.saveFailed"), error: true }); }
+    } catch (e) { setFeedback({ text: errorFeedback(e, "cred.saveFailed"), error: true }); }
     finally { setWorking(false); }
   }
 
@@ -117,19 +118,19 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
           method: "PATCH", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ accountId: accountId ?? provider.provider, enabled: true }),
         });
-        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? t("cred.enableFailed"));
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error);
         enabled = true;
       }
       const res = await fetch("/api/refresh", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accountId: accountId ?? provider.provider }),
       });
       const data = await res.json();
-      if (!res.ok || data.result?.error) throw new Error(data.error ?? data.result?.error ?? t("cred.fetchFailed"));
-      setFeedback({ text: enable ? t("cred.fetchedEnabled") : t("cred.fetched") });
+      if (!res.ok || data.result?.error) throw new Error(data.error ?? data.result?.error);
+      setFeedback({ text: { key: enable ? "cred.fetchedEnabled" : "cred.fetched" } });
     } catch (e) {
-      const error = e instanceof Error ? e.message : t("cred.fetchFailed");
+      const error = errorFeedback(e, enable && !enabled ? "cred.enableFailed" : "cred.fetchFailed");
       // Keep the whole sentence in one message so each language controls its own word order.
-      setFeedback({ text: enabled ? t("cred.enabledFetchFailed", { error }) : error, error: true });
+      setFeedback({ text: enabled ? { key: "cred.enabledFetchFailed", vars: { error } } : error, error: true });
     } finally {
       await reloadAfterSave();
       setWorking(false);
@@ -141,11 +142,12 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
     setRevealed({});
     setAdvanced(true);
     setErrors({});
-    setFeedback({ text: t("cred.imported") });
+    setFeedback({ text: { key: "cred.imported" } });
   }
 
   function renderField(field: CredentialFieldMeta) {
     const id = `credential-${field.key}`;
+    const fieldError = errors[field.key];
     const configured = !!credential?.configuredKeys.includes(field.key);
     return (
       <div className="field-block" key={field.key}>
@@ -165,14 +167,14 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
             onClick={() => setRevealed((previous) => ({ ...previous, [field.key]: !previous[field.key] }))}>{revealed[field.key] ? t("cred.hide") : t("cred.show")}</button>}
         </div>
         <p className="field-help" id={`${id}-help`}>{field.help ? localizeFieldHelp(field.help, lang) : (field.required ? t("cred.requiredHelp") : t("cred.optionalHelp"))}</p>
-        {errors[field.key] && <p className="field-error" id={`${id}-error`}>{errors[field.key]}</p>}
+        {fieldError && <p className="field-error" id={`${id}-error`}>{fieldError === true ? t("cred.fieldRequired", { label: label(field) }) : localizeError(fieldError, lang)}</p>}
       </div>
     );
   }
 
   return (
-    <form ref={form} className="credential-form" onSubmit={submit} noValidate aria-label={t("cred.formLabel", { name: provider.label })}>
-      <section className="status-strip" aria-label={t("cred.formLabel", { name: provider.label })}>
+    <form ref={form} className="credential-form" onSubmit={submit} noValidate aria-label={t("cred.formLabel", { name: localizeTitle(provider.label, lang) })}>
+      <section className="status-strip" aria-label={t("cred.formLabel", { name: localizeTitle(provider.label, lang) })}>
         <div className="status-strip-main">
           <span className={`badge ${STATUS_BADGE[status.tone]}`}>{t(`status.${status.key}`)}</span>
           <span className={`status-state mono${provider.enabled ? "" : " off"}`}>{provider.enabled ? t("cred.enabled") : t("cred.disabled")}</span>
@@ -182,7 +184,7 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
           {credential && <button type="button" className="btn mono" disabled={busy} onClick={() => fetchUsage(!provider.enabled)}>{provider.enabled ? t("cred.refetch") : t("cred.enableFetch")}</button>}
         </div>
       </section>
-      {credential?.fetchError && <p className="alert danger mono" role="alert">{t("cred.lastError", { error: credential.fetchError })}</p>}
+      {credential?.fetchError && <p className="alert danger mono" role="alert">{t("cred.lastError", { error: localizeError(credential.fetchError, lang) })}</p>}
       {!provider.enabled && <p className="form-note">{t("cred.disabledNote")}</p>}
       {(provider.provider === "codex" || provider.provider === "codex2" || provider.provider === "claude") &&
         <CredentialJsonImport provider={provider.provider} busy={busy} onBusyChange={setWorking}
@@ -196,14 +198,17 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
               if (!file) return;
               setWorking(true);
               try {
-                if (file.size > 1024 * 1024) throw new Error(t("cred.grokTooLarge"));
+                if (file.size > 1024 * 1024) {
+                  setFeedback({ text: { key: "cred.grokTooLarge" }, error: true });
+                  return;
+                }
                 const imported = parseGrokAuthFile(await file.text());
                 const single = imported.length === 1 ? imported[0] : undefined;
                 setAccounts(imported);
                 setScope(single?.scope ?? "");
                 if (single) applyImport(single.fields);
-                else setFeedback({ text: t("cred.grokMulti") });
-              } catch (e) { setFeedback({ text: e instanceof Error ? e.message : t("cred.importFailed"), error: true }); }
+                else setFeedback({ text: { key: "cred.grokMulti" } });
+              } catch (e) { setFeedback({ text: errorFeedback(e, "cred.importFailed"), error: true }); }
               finally { input.value = ""; setWorking(false); }
             }} />
           <p className="field-help" id="grok-import-help">{t("cred.grokHelp")}</p>
@@ -237,7 +242,7 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
         </summary>
         <div className="advanced-body">{extraFields.map(renderField)}</div>
       </details>}
-      {feedback && <p ref={feedbackRef} className={`feedback${feedback.error ? " error" : ""}`} role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
+      {feedback && <p ref={feedbackRef} className={`feedback${feedback.error ? " error" : ""}`} role={feedback.error ? "alert" : "status"}>{renderFeedback(feedback.text, lang)}</p>}
       {(hasFields || canEnable) && <div className="form-foot">
         {hasFields && <button type="submit" className="btn-primary" disabled={busy || (accounts.length > 1 && !scope)}>{busy ? t("cred.processing") : provider.enabled ? t("cred.saveFetch") : t("cred.save")}</button>}
         {canEnable && <button type="submit" className="btn-primary" disabled={busy}>{busy ? t("cred.processing") : t("cred.enableFetch")}</button>}

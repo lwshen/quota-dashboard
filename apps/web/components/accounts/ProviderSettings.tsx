@@ -5,13 +5,12 @@ import { useModalDialog } from "@/client/hooks";
 import { useI18n } from "@/client/i18n";
 import { LangSwitch } from "@/components/layout/LangSwitch";
 import { formatTimeOfDay, localizeTitle, splitLabel } from "@/shared/format";
-import type { MessageKey } from "@/shared/i18n";
+import { errorFeedback, renderFeedback, type FeedbackText } from "@/shared/feedback";
 import { credentialStatus, type AccountMeta, type CredentialMeta, type ProviderMeta } from "@/shared/provider-management";
 import { AddCredentialForm } from "@/components/accounts/AddCredentialForm";
 import { AccountProfileForm } from "@/components/accounts/AccountProfileForm";
 
 type Filter = "all" | "unconfigured" | "error";
-type Message = { key: MessageKey } | { text: string };
 
 /** Accounts console: account list on the left, the selected account's profile,
  *  credentials and danger zone on the right. Profile and credentials keep separate
@@ -27,15 +26,14 @@ export function ProviderSettings({ initialProvider, initialCreating = false, onC
   const [creating, setCreating] = useState(initialCreating);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<Message | null>(null);
-  const [notice, setNotice] = useState<Message | null>(null);
+  const [error, setError] = useState<FeedbackText | null>(null);
+  const [notice, setNotice] = useState<FeedbackText | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [group, setGroup] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const dialog = useModalDialog();
   const detailTitle = useRef<HTMLHeadingElement>(null);
   const toggleFocus = useRef<HTMLInputElement | null>(null);
-  const message = (m: Message) => ("key" in m ? t(m.key) : m.text);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const responses = await Promise.all(["providers", "accounts", "credentials"].map((path) => fetch(`/api/${path}`, { cache: "no-store", signal })));
@@ -87,13 +85,13 @@ export function ProviderSettings({ initialProvider, initialCreating = false, onC
     let saved = false;
     try {
       const res = await fetch("/api/accounts", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accountId: account.id, enabled: !account.enabled }) });
-      if (!res.ok) throw new Error((await res.json()).error ?? t("acct.saveFailed"));
+      if (!res.ok) throw new Error((await res.json()).error);
       saved = true;
       await changed();
       setNotice({ key: account.enabled ? "acct.noticeDisabled" : "acct.noticeEnabled" });
     } catch (e) {
       if (!saved) setAccounts((items) => items.map((item) => item.id === account.id ? { ...item, enabled: account.enabled } : item));
-      setError(saved ? { key: "acct.toggleReloadFailed" } : { text: e instanceof Error ? e.message : t("acct.saveFailed") });
+      setError(saved ? { key: "acct.toggleReloadFailed" } : errorFeedback(e, "acct.saveFailed"));
     }
     finally { setBusy(false); }
   }
@@ -103,9 +101,9 @@ export function ProviderSettings({ initialProvider, initialCreating = false, onC
     let removed = false;
     try {
       const res = await fetch(`/api/accounts?accountId=${encodeURIComponent(account.id)}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json()).error ?? t("acct.deleteFailed"));
+      if (!res.ok) throw new Error((await res.json()).error);
       removed = true; setConfirmDelete(false); setSelected(null); setNotice({ key: "acct.deleted" }); await changed();
-    } catch (e) { setError(removed ? { key: "acct.deletedReloadFailed" } : { text: e instanceof Error ? e.message : t("acct.deleteFailed") }); }
+    } catch (e) { setError(removed ? { key: "acct.deletedReloadFailed" } : errorFeedback(e, "acct.deleteFailed")); }
     finally { setBusy(false); }
   }
 
@@ -188,8 +186,8 @@ export function ProviderSettings({ initialProvider, initialCreating = false, onC
 
         <section className="console-detail" aria-busy={loading}>
           {loading && <p className="form-note" role="status">{t("acct.loading")}</p>}
-          {error && <div className="alert danger" role="alert">{message(error)} <button type="button" className="linkbtn underline" disabled={busy} onClick={retryLoad}>{t("acct.retry")}</button></div>}
-          {notice && <p className="feedback" role="status">{message(notice)}</p>}
+          {error && <div className="alert danger" role="alert">{renderFeedback(error, lang)} <button type="button" className="linkbtn underline" disabled={busy} onClick={retryLoad}>{t("acct.retry")}</button></div>}
+          {notice && <p className="feedback" role="status">{renderFeedback(notice, lang)}</p>}
 
           {!loading && creating && <>
             <div className="detail-head">
