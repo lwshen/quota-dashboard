@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useModalDialog } from "@/client/hooks";
 import { useI18n } from "@/client/i18n";
+import { trendUrl } from "@/shared/trend-window";
 import { LocalUsageBreakdown } from "./LocalUsageBreakdown";
 import { LangSwitch } from "@/components/layout/LangSwitch";
 import { intlLocale, type MessageKey } from "@/shared/i18n";
@@ -423,6 +424,7 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
               {importing ? t("lu.importing") : t("lu.import")}
             </button>
           ) : null}
+          <a className="btn mono" href={trendUrl(range, source, tool, model)}>{t("trend.open")} →</a>
           <button type="button" className="btn mono" autoFocus onClick={onClose} aria-label={t("lu.closeLabel")}>{t("dialog.close")}</button>
         </div>
       </header>
