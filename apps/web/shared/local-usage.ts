@@ -1,6 +1,9 @@
 export const LOCAL_USAGE_TOOLS = { claude: "Claude Code", codex: "Codex" } as const;
 export type LocalUsageTool = keyof typeof LOCAL_USAGE_TOOLS;
-export type LocalUsageRange = "today" | "7d" | "30d";
+export type LocalUsagePreset = "today" | "7d" | "30d" | "mtd";
+export type LocalUsageRange = LocalUsagePreset | { start: number; end: number };
+export const MAX_RANGE_MINUTES = 32 * 1440;
+export type UsageGrain = "minute" | "hour" | "day";
 
 export const MINUTE_MS = 60_000;
 export const DAY_MINUTES = 1440;
@@ -20,7 +23,13 @@ export interface LocalUsageReport {
   reports: { tool: LocalUsageTool; from: number; buckets: LocalUsageBucket[] }[];
 }
 
+export interface ModelUsage extends TokenCounts {
+  model: string;
+  usd: number | null;
+}
+
 export interface LocalUsagePoint {
+  models: ModelUsage[];
   minute: number;
   tokens: TokenCounts | null;
   partial: boolean;
@@ -42,22 +51,47 @@ export function isLocalUsageTool(value: unknown): value is LocalUsageTool {
   return typeof value === "string" && Object.hasOwn(LOCAL_USAGE_TOOLS, value);
 }
 
+export function usageGrain(range: LocalUsageRange, duration: number): UsageGrain {
+  if (range === "today") return "hour";
+  if (typeof range === "string" && range !== "mtd") return "day";
+  if (typeof range !== "string" && duration <= 60) return "minute";
+  // A selected local calendar day can be 25 hours when daylight saving ends.
+  return duration <= 25 * 60 ? "hour" : "day";
+}
+
 export function buildLocalUsageBounds(range: LocalUsageRange, now: Date): number[] {
   const midnight = new Date(now);
   midnight.setHours(0, 0, 0, 0);
-  if (range === "today") {
-    // The whole day, so the hourly axis keeps a fixed 00–23 layout; hours after
-    // `now` come back without data and the chart draws them as upcoming.
-    const start = midnight.getTime() / MINUTE_MS;
-    return Array.from({ length: 25 }, (_, index) => start + index * 60);
+  const tomorrow = new Date(midnight);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  let start = midnight.getTime() / MINUTE_MS;
+  let end = tomorrow.getTime() / MINUTE_MS;
+  if (typeof range === "object") {
+    ({ start, end } = range);
+  } else if (range === "mtd") {
+    midnight.setDate(1);
+    start = midnight.getTime() / MINUTE_MS;
+    end = Math.floor(now.getTime() / MINUTE_MS) + 1;
+  } else if (range !== "today") {
+    midnight.setDate(midnight.getDate() - (range === "7d" ? 6 : 29));
+    start = midnight.getTime() / MINUTE_MS;
   }
-  const days = range === "7d" ? 7 : 30;
-  midnight.setDate(midnight.getDate() - days + 1);
-  return Array.from({ length: days + 1 }, () => {
-    const minute = midnight.getTime() / MINUTE_MS;
-    midnight.setDate(midnight.getDate() + 1);
-    return minute;
-  });
+
+  const grain = usageGrain(range, end - start);
+  const bounds = [start];
+  for (let minute = start; minute < end;) {
+    const day = new Date(minute * MINUTE_MS);
+    day.setHours(0, 0, 0, 0);
+    const dayStart = day.getTime() / MINUTE_MS;
+    day.setDate(day.getDate() + 1);
+    const nextDay = day.getTime() / MINUTE_MS;
+    let next = nextDay;
+    if (grain === "hour") next = dayStart + (Math.floor((minute - dayStart) / 60) + 1) * 60;
+    if (grain === "minute") next = minute + 1;
+    minute = Math.min(next, nextDay, end);
+    bounds.push(minute);
+  }
+  return bounds;
 }
 
 export type LocalUsageMetric = keyof TokenCounts;

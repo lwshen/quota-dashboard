@@ -1,22 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useModalDialog } from "@/client/hooks";
 import { useI18n } from "@/client/i18n";
+import { LocalUsageBreakdown } from "./LocalUsageBreakdown";
 import { LangSwitch } from "@/components/layout/LangSwitch";
 import { intlLocale, type MessageKey } from "@/shared/i18n";
 import {
-  buildLocalUsageBounds, buildLocalUsageChart, compactTokens, LOCAL_USAGE_IMPORT_LIMIT, LOCAL_USAGE_TOOLS, MINUTE_MS,
-  type LocalUsageColumn, type LocalUsageMetric, type LocalUsageRange, type LocalUsageTool, type LocalUsageTrend,
+  buildLocalUsageBounds, buildLocalUsageChart, compactTokens, LOCAL_USAGE_IMPORT_LIMIT, LOCAL_USAGE_TOOLS, MAX_RANGE_MINUTES, MINUTE_MS, usageGrain,
+  type LocalUsageColumn, type LocalUsageMetric, type LocalUsageRange, type LocalUsagePreset, type LocalUsageTool, type LocalUsageTrend,
 } from "@/shared/local-usage";
 
-const RANGES: LocalUsageRange[] = ["today", "7d", "30d"];
+const RANGES: LocalUsagePreset[] = ["today", "7d", "30d", "mtd"];
 const METRICS: { id: LocalUsageMetric; label: string }[] = [
   { id: "total", label: "TOTAL" }, { id: "input", label: "INPUT" }, { id: "output", label: "OUTPUT" },
   { id: "cacheWrite", label: "CACHE_W" }, { id: "cacheRead", label: "CACHE_R" },
 ];
-// Every n-th bucket gets an axis label: 00/03/06… hours, every day for 7 days, every 5th day for 30.
-const TICK_EVERY: Record<LocalUsageRange, number> = { today: 3, "7d": 1, "30d": 5 };
 const REFRESH_MS = 30_000;
 
 type Feedback = { key: MessageKey; vars?: Record<string, string>; error?: boolean };
@@ -25,6 +24,11 @@ type LoadError = "lu.errorLoad" | "lu.errorExpired";
 const pad = (value: number) => String(value).padStart(2, "0");
 const dateKey = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 const clock = (date: Date) => `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+
+function localDateTime(minute: number) {
+  const date = new Date(minute * MINUTE_MS);
+  return `${dateKey(date)}T${clock(date)}`;
+}
 
 /** "UTC+8", "UTC-3:30": the browser offset the buckets are cut in. */
 function utcOffset(date: Date): string {
@@ -45,8 +49,18 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
   const locale = intlLocale(lang);
   const dialog = useModalDialog();
   const fileInput = useRef<HTMLInputElement>(null);
+  const touchStart = useRef<number | null>(null);
+  const scrubbed = useRef(false);
   const plotRef = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState<LocalUsageRange>("today");
+  const [parents, setParents] = useState<LocalUsageRange[]>([]);
+  const [editingDates, setEditingDates] = useState(false);
+  const [draftStart, setDraftStart] = useState("");
+  const [draftEnd, setDraftEnd] = useState("");
+  const startMinute = new Date(draftStart).getTime() / MINUTE_MS;
+  const endMinute = new Date(draftEnd).getTime() / MINUTE_MS;
+  const validDates = Number.isSafeInteger(startMinute) && startMinute >= 0 && Number.isSafeInteger(endMinute)
+    && endMinute > startMinute && endMinute - startMinute <= MAX_RANGE_MINUTES;
   const [metric, setMetric] = useState<LocalUsageMetric>("total");
   const [source, setSource] = useState("");
   const [tool, setTool] = useState<LocalUsageTool | "">("");
@@ -142,7 +156,9 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
 
   const trend = data?.trend;
   const firstRun = !loadError && trend !== undefined && trend.sources.length === 0;
-  const chart = data ? buildLocalUsageChart(data.trend.points, data.bounds, metric, data.now, data.trend.lastImportedAt) : null;
+  const chart = useMemo(() => data
+    ? buildLocalUsageChart(data.trend.points, data.bounds, metric, data.now, data.trend.lastImportedAt)
+    : null, [data, metric]);
   const columns = chart?.columns ?? [];
   const selectable = (index: number) => columns[index] !== undefined && columns[index].state !== "future";
   let lastPast = columns.length - 1;
@@ -150,8 +166,33 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
   const cursorIndex = cursor !== null && selectable(cursor) ? cursor : chart && chart.peakIndex >= 0 ? chart.peakIndex : lastPast;
   const current = columns[cursorIndex];
   const shownRange = data?.range ?? range;
-  const hourly = shownRange === "today";
-  const grain = t(hourly ? "lu.hourly" : "lu.daily");
+  const rangeKey = typeof shownRange === "string" ? shownRange : "custom";
+  const unit = usageGrain(shownRange, data ? data.bounds.at(-1)! - data.bounds[0]! : 0);
+  const hourly = unit !== "day";
+  const grain = t(unit === "minute" ? "lu.minute" : hourly ? "lu.hourly" : "lu.daily");
+  const tickEvery = Math.max(1, Math.ceil(columns.length / 8));
+  function choose(next: LocalUsageRange) {
+    setRange(next);
+    setEditingDates(false);
+    setParents([]);
+  }
+  function openDates() {
+    const bounds = buildLocalUsageBounds(range, new Date());
+    setDraftStart(localDateTime(bounds[0]!));
+    setDraftEnd(localDateTime(bounds.at(-1)!));
+    setEditingDates(true);
+  }
+  function canOpen(column: LocalUsageColumn) {
+    return !loading && column.value !== null && data?.range === range
+      && (data.bounds[0] !== column.minute || data.bounds.at(-1) !== column.end);
+  }
+  function openColumn(column: LocalUsageColumn) {
+    if (!canOpen(column)) return;
+    setParents(previous => [...previous, range]);
+    setEditingDates(false);
+    setRange({ start: column.minute, end: column.end });
+  }
+
   const metricName = t(`lu.metric.${metric}`);
   const formatNumber = (value: number) => value.toLocaleString(locale);
 
@@ -163,6 +204,7 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
   };
   const tick = (column: LocalUsageColumn) => {
     const start = new Date(column.minute * MINUTE_MS);
+    if (unit === "minute") return pad(start.getMinutes());
     return hourly ? pad(start.getHours()) : `${start.getMonth() + 1}/${start.getDate()}`;
   };
   const barLabel = (column: LocalUsageColumn) => column.state === "gap"
@@ -192,6 +234,12 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
   // requiring a hit on one bar.
   function onPlotPointer(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerType === "mouse" && event.type === "pointermove") return;
+    if (event.type === "pointerdown") {
+      touchStart.current = event.pointerType === "touch" ? event.clientX : null;
+      scrubbed.current = false;
+    } else if (touchStart.current !== null && Math.abs(touchStart.current - event.clientX) > 6) {
+      scrubbed.current = true;
+    }
     const rect = event.currentTarget.getBoundingClientRect();
     const index = Math.min(columns.length - 1, Math.max(0, Math.floor(((event.clientX - rect.left) / rect.width) * columns.length)));
     if (selectable(index) && index !== cursor) setCursor(index);
@@ -281,7 +329,7 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
         <dl className="history-stats lu-stats">
           <div><dt className="mono">{t("lu.kTotal")}</dt><dd className="mono" title={`${formatNumber(chart.total)} token`}>{compactTokens(chart.total)}</dd></div>
           <div>
-            <dt className="mono">{t(hourly ? "lu.kPeakHour" : "lu.kPeakDay")}</dt>
+            <dt className="mono">{t(unit === "minute" ? "lu.kPeakMinute" : hourly ? "lu.kPeakHour" : "lu.kPeakDay")}</dt>
             <dd className="mono tone-warn" title={peak ? `${formatNumber(peak.value ?? 0)} token` : undefined}>{peak ? compactTokens(peak.value ?? 0) : "—"}</dd>
           </div>
           <div><dt className="mono">{t("lu.kPeakAt")}</dt><dd className="mono tone-warn">{peak ? hourly ? when(peak, false).slice(0, 5) : tick(peak) : "—"}</dd></div>
@@ -310,7 +358,7 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
               <div className="lu-plot">
                 {[0, 25, 50, 75].map((offset) => <div key={offset} className="lu-grid" style={{ top: `${offset}%` }} aria-hidden="true" />)}
                 <div className="lu-grid lu-grid-base" aria-hidden="true" />
-                <div ref={plotRef} className="lu-bars" data-range={shownRange} role="group"
+                <div ref={plotRef} className="lu-bars" data-range={rangeKey} data-grain={unit} role="group"
                   aria-label={t("lu.chartLabel", { metric: metricName, grain })} aria-description={t("lu.chartHelp")}
                   onKeyDown={onPlotKey} onPointerDown={onPlotPointer} onPointerMove={onPlotPointer}>
                   {columns.map((column, index) => {
@@ -319,8 +367,9 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
                     if (column.state === "future") return <span key={column.minute} className={className} aria-hidden="true" />;
                     return (
                       <button key={column.minute} type="button" className={className} data-index={index}
-                        tabIndex={index === cursorIndex ? 0 : -1} aria-pressed={index === cursorIndex} aria-label={barLabel(column)}
-                        onClick={() => setCursor(index)} onFocus={() => setCursor(index)}
+                        tabIndex={index === cursorIndex ? 0 : -1} aria-disabled={!canOpen(column)} aria-label={barLabel(column)}
+                        title={canOpen(column) ? t("lu.openInterval", { when: when(column, true) }) : barLabel(column)}
+                        onClick={event => { if (!event.detail || !scrubbed.current) openColumn(column); }} onFocus={() => setCursor(index)}
                         onMouseEnter={() => setCursor(index)}>
                         <span className="lu-bar" style={height ? { height } : undefined} />
                       </button>
@@ -329,8 +378,8 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
                 </div>
               </div>
             </div>
-            <div className="lu-xaxis mono" data-range={shownRange} aria-hidden="true">
-              {columns.map((column, index) => <span key={column.minute}>{index % TICK_EVERY[shownRange] === 0 ? tick(column) : ""}</span>)}
+            <div className="lu-xaxis mono" data-range={rangeKey} data-grain={unit} aria-hidden="true">
+              {columns.map((column, index) => <span key={column.minute}>{index % tickEvery === 0 ? tick(column) : ""}</span>)}
             </div>
           </div>
 
@@ -346,6 +395,7 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
               <span><i className="lu-key lu-key-gap" aria-hidden="true" />{t("lu.lgGap")}</span>
             </span>
           </div>
+          <LocalUsageBreakdown points={data.trend.points} columns={columns} />
         </div>
       </>
     );
@@ -391,10 +441,12 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
             <div className="lu-toolbar-row">
               <div className="chip-row" role="group" aria-label={t("lu.ranges")}>
                 {RANGES.map((item) => (
-                  <button key={item} type="button" className="chip chip-info mono" aria-pressed={range === item} onClick={() => setRange(item)}>
+                  <button key={item} type="button" className="chip chip-info mono" aria-pressed={!editingDates && range === item} onClick={() => choose(item)}>
                     {t(`lu.range.${item}`)}
                   </button>
                 ))}
+                <button type="button" className="chip chip-info mono" aria-pressed={editingDates || typeof range === "object"}
+                  onClick={openDates}>{t("lu.range.custom")}</button>
               </div>
               <div className="chip-row" role="group" aria-label={t("lu.metrics")}>
                 {METRICS.map((item) => (
@@ -405,6 +457,31 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
                 ))}
               </div>
             </div>
+            {editingDates ? (
+              <form className="lu-dates" onSubmit={event => {
+                event.preventDefault();
+                if (validDates) choose({ start: startMinute, end: endMinute });
+              }}>
+                <label className="lu-filter">{t("lu.start")}
+                  <input className="input" required type="datetime-local" value={draftStart} onChange={e => setDraftStart(e.target.value)} />
+                </label>
+                <label className="lu-filter">{t("lu.end")}
+                  <input className="input" required type="datetime-local" value={draftEnd} onChange={e => setDraftEnd(e.target.value)} />
+                </label>
+                <button type="submit" className="btn btn-info" disabled={!validDates}>{t("lu.apply")}</button>
+                {!validDates ? <span role="status">{t("lu.rangeError")}</span> : null}
+              </form>
+            ) : null}
+            {typeof range === "object" || range === "mtd" ? (
+              <div className="lu-period mono" aria-live="polite">
+                {parents.length ? <button className="btn" type="button" onClick={() => {
+                  setRange(parents[parents.length - 1]!);
+                  setParents(parents.slice(0, -1));
+                  setEditingDates(false);
+                }}>{t("lu.previous")}</button> : null}
+                {data?.range === range ? [data.bounds[0]!, data.bounds.at(-1)!].map(minute => localDateTime(minute).replace("T", " ")).join(" – ") : null}
+              </div>
+            ) : null}
             <div className="lu-filters">
               <label className="lu-filter">
                 <span className="mono">{t("lu.device")}</span>

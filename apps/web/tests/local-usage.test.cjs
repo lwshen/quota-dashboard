@@ -73,7 +73,8 @@ test("local usage snapshots replace atomically, filter by model and preserve cov
     reports: [{ tool: "claude", from: start + 30, buckets: [bucket(start + 30, "sonnet", 500), bucket(start + 150, "opus", 40)] }],
   };
   const bounds = parseLocalUsageBounds([start, start + 60, start + 120, start + 180, start + 240].join(","));
-  assert.equal(parseLocalUsageBounds(`${start},${start + 59}`), null);
+  assert.deepEqual(parseLocalUsageBounds(`${start},${start + 1}`), [start, start + 1]);
+  assert.equal(parseLocalUsageBounds(`${start},${start}`), null);
   assert.deepEqual(parseLocalUsageReport(report, now), report);
   assert.equal(saveLocalUsageReport(report, now), 1);
   assert.equal(saveLocalUsageReport(report, now + 2), 0);
@@ -179,4 +180,45 @@ test("an idle current bucket with an upload inside it counts as zero so far", ()
     (({ state, value, partial }) => ({ state, value, partial }))(buildLocalUsageChart(points, bounds, "total", now, inside).columns[0]),
     { state: "zero", value: 0, partial: true },
   );
+});
+
+test("month-to-date and custom ranges split at local midnights, hours and minutes", () => {
+  const { buildLocalUsageBounds, MINUTE_MS } = createWebLoader().load("shared/local-usage");
+  const minute = (day, h, m) => new Date(2026, 11, day, h, m).getTime() / MINUTE_MS;
+  const now = new Date(2026, 11, 17, 15, 42);
+  const month = buildLocalUsageBounds("mtd", now);
+  assert.equal(month[0], minute(1, 0, 0));
+  assert.equal(month.at(-1), minute(17, 15, 43));
+  const span = (start, end) => buildLocalUsageBounds({ start, end }, now);
+  assert.deepEqual(span(minute(1, 23, 45), minute(2, 1, 10)),
+    [minute(1, 23, 45), minute(2, 0, 0), minute(2, 1, 0), minute(2, 1, 10)]);
+  assert.equal(span(minute(1, 12, 0), minute(1, 13, 0)).length, 61);
+});
+
+test("daily and model costs reconcile across devices and preserve unknown prices", t => {
+  const loader = createWebLoader(name => name === "@/runtime/env" ? { ENV: { dbPath: ":memory:" } } : undefined);
+  t.after(() => loader.load("server/storage/db").db().close());
+  const { readLocalUsageTrend, saveLocalUsageReport } = loader.load("server/storage/local-usage");
+  const { summarizeUsage } = loader.load("components/dashboard/LocalUsageBreakdown");
+  const { buildLocalUsageChart } = loader.load("shared/local-usage");
+  const first = new Date(2026, 11, 1).getTime() / 60_000;
+  const second = new Date(2026, 11, 2).getTime() / 60_000;
+  const end = second + 1440;
+  const counts = { input: 1_000_000, output: 100_000, cacheRead: 1_000_000, cacheWrite: 100_000, total: 2_200_000 };
+  for (const source of ["Laptop", "Desktop"]) {
+    const buckets = [{ minute: first, model: "claude-opus-5-5", ...counts }];
+    if (source === "Desktop") buckets.push({ minute: second, model: "unlisted", ...counts });
+    saveLocalUsageReport({ version: 1, capturedAt: end * 60_000, source, reports: [{tool:"claude", from:first, buckets}] }, end * 60_000);
+  }
+  function summary(source) {
+    const bounds = [first, second, end];
+    const { points } = readLocalUsageTrend(bounds, { source, model:null, tool:null });
+    const { columns } = buildLocalUsageChart(points, bounds, "total", end * 60_000);
+    return summarizeUsage(points, columns);
+  }
+  assert.equal(summary(null).total.total, 6_600_000);
+  assert.equal(summary(null).total.usd, null);
+  assert.equal(summary(null).days.get("2026-12-01").total.usd, 13.4);
+  assert.equal(summary("Laptop").total.usd, 6.7);
+  assert.equal(summary("Laptop").days.get("2026-12-02").total.usd, 0);
 });

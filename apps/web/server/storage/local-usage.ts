@@ -1,7 +1,8 @@
 import {
-  DAY_MINUTES, MINUTE_MS, TOKEN_FIELDS, emptyTokenCounts, isLocalUsageTool,
-  type LocalUsageReport, type LocalUsageTool, type LocalUsageTrend, type TokenCounts,
+  DAY_MINUTES, MAX_RANGE_MINUTES, MINUTE_MS, TOKEN_FIELDS, emptyTokenCounts, isLocalUsageTool,
+  type LocalUsagePoint, type LocalUsageReport, type LocalUsageTool, type LocalUsageTrend, type TokenCounts,
 } from "@/shared/local-usage";
+import { estimateLocalUsageUsd } from "@/server/usage/local-usage-prices";
 import { db } from "./db";
 
 function isLabel(value: unknown): value is string {
@@ -74,13 +75,13 @@ export function saveLocalUsageReport(report: LocalUsageReport, now: number): num
 }
 
 export function parseLocalUsageBounds(value: string | null): number[] | null {
-  if (!value || !/^\d+(,\d+){1,30}$/.test(value)) return null;
+  if (!value || !/^\d+(,\d+){1,60}$/.test(value)) return null;
   const bounds = value.split(",").map(Number);
   const maxMinute = 8.64e15 / MINUTE_MS;
   if (bounds.some((bound, index) => {
     const span = bound - (bounds[index - 1] ?? bound - 60);
-    return !isCount(bound) || bound >= maxMinute || span < 60 || span > 26 * 60;
-  }) || bounds.at(-1)! - bounds[0]! > 32 * DAY_MINUTES) return null;
+    return !isCount(bound) || bound >= maxMinute || span < 1 || span > 26 * 60;
+  }) || bounds.at(-1)! - bounds[0]! > MAX_RANGE_MINUTES) return null;
   return bounds;
 }
 
@@ -112,24 +113,36 @@ function queryLocalUsageTrend(database: ReturnType<typeof db>, bounds: number[],
   `).pluck().all({ source: filters.source, tool: filters.tool }) as string[];
 
   const rows = database.prepare(`
-    SELECT minute, SUM(input) AS input, SUM(output) AS output,
+    SELECT minute, model, SUM(input) AS input, SUM(output) AS output,
       SUM(cache_write) AS cacheWrite, SUM(cache_read) AS cacheRead, SUM(total) AS total
     FROM local_usage_buckets
     WHERE minute >= @start AND minute < @end
       AND (@source IS NULL OR source = @source) AND (@tool IS NULL OR tool = @tool)
       AND (@model IS NULL OR model = @model)
-    GROUP BY minute ORDER BY minute
-  `).iterate({ ...filters, start: bounds[0], end: bounds.at(-1) }) as Iterable<{ minute: number } & TokenCounts>;
-  const points = bounds.slice(1).map((end, index) => {
+    GROUP BY minute, model ORDER BY minute
+  `).iterate({ ...filters, start: bounds[0], end: bounds.at(-1) }) as Iterable<{ minute: number; model: string } & TokenCounts>;
+  const points: LocalUsagePoint[] = bounds.slice(1).map((end, index) => {
     const minute = bounds[index]!;
     const partial = selected.some((report) => report.start > minute || report.capturedAt < end * MINUTE_MS);
-    return { minute, tokens: selected.length > 0 && !partial ? emptyTokenCounts() : null, partial };
+    return { minute, models: [], tokens: selected.length > 0 && !partial ? emptyTokenCounts() : null, partial };
   });
+  const byModel = points.map(() => new Map<string, TokenCounts>());
   let index = 0;
   for (const row of rows) {
     while (row.minute >= bounds[index + 1]!) index++;
     const tokens = points[index]!.tokens ??= emptyTokenCounts();
-    for (const field of TOKEN_FIELDS) tokens[field] += row[field];
+    const models = byModel[index]!;
+    const counts = models.get(row.model) ?? emptyTokenCounts();
+    for (const field of TOKEN_FIELDS) {
+      tokens[field] += row[field];
+      counts[field] += row[field];
+    }
+    models.set(row.model, counts);
+  }
+  for (const [index, models] of byModel.entries()) {
+    points[index]!.models = Array.from(models, ([model, counts]) => ({
+      model, ...counts, usd: estimateLocalUsageUsd(model, counts),
+    }));
   }
 
   return {
