@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 746" role="img" aria-labelledby="title desc"><title id="title">使用趋势 · 桌面设计稿</title><desc id="desc">示例数据展示今日各模型按小时统计的 Token 消耗，选中 10 至 11 点可查看逐分钟用量。</desc>
+<rect x="0" y="0" width="1160" height="746" fill="#07080a" stroke="none"/>
+<rect x="0" y="0" width="1160" height="52" fill="#0d0f13" stroke="none"/>
+<text x="32" y="32" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="17" font-weight="650" fill="#e6ebf0">QUOTA // TELEMETRY</text>
+<text x="968" y="31" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#c4cdd8">设计预览  /  示例数据</text>
+<text x="32" y="86" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="14" font-weight="400" fill="#5fd4e6">←  配额总览</text>
+<text x="32" y="133" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="34" font-weight="650" fill="#e6ebf0">使用趋势</text>
+<text x="199" y="131" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="18" font-weight="400" fill="#8a94a2">Usage Trend</text>
+<rect x="831" y="101" width="58" height="30" fill="#122521" stroke="#00e599"/>
+<text x="841" y="121" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#63efbc">今天</text>
+<rect x="895" y="101" width="67" height="30" fill="#13171d" stroke="#343d49"/>
+<text x="905" y="121" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#bdc7d3">近 7 天</text>
+<rect x="968" y="101" width="78" height="30" fill="#13171d" stroke="#343d49"/>
+<text x="978" y="121" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#bdc7d3">近 30 天</text>
+<rect x="1052" y="101" width="76" height="30" fill="#13171d" stroke="#343d49"/>
+<text x="1062" y="121" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#bdc7d3">自定义</text>
+<rect x="32" y="165" width="1096" height="524" fill="#0d0f13" stroke="#2b313c"/>
+<text x="55" y="203" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="22" font-weight="650" fill="#e6ebf0">Token 用量</text>
+<text x="55" y="229" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="14" font-weight="400" fill="#8a94a2">今天 00:00 – 24:00   ·   本地时间   ·   每小时合计</text>
+<rect x="969" y="185" width="57" height="30" fill="#13171d" stroke="#343d49"/>
+<text x="979" y="205" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#bdc7d3">总量</text>
+<rect x="1032" y="185" width="72" height="30" fill="#122521" stroke="#00e599"/>
+<text x="1042" y="205" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#63efbc">按模型</text>
+<text x="55" y="276" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="14" font-weight="400" fill="#c4cdd8">数据间隔</text>
+<rect x="133" y="256" width="53" height="30" fill="#122521" stroke="#00e599"/>
+<text x="143" y="276" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#63efbc">自动</text>
+<rect x="192" y="256" width="66" height="30" fill="#13171d" stroke="#343d49"/>
+<text x="202" y="276" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#bdc7d3">1 分钟</text>
+<rect x="264" y="256" width="66" height="30" fill="#13171d" stroke="#343d49"/>
+<text x="274" y="276" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#bdc7d3">5 分钟</text>
+<rect x="336" y="256" width="72" height="30" fill="#13171d" stroke="#343d49"/>
+<text x="346" y="276" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#bdc7d3">15 分钟</text>
+<rect x="414" y="256" width="72" height="30" fill="#13171d" stroke="#343d49"/>
+<text x="424" y="276" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#bdc7d3">30 分钟</text>
+<rect x="492" y="256" width="68" height="30" fill="#13171d" stroke="#343d49"/>
+<text x="502" y="276" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#bdc7d3">1 小时</text>
+<rect x="566" y="256" width="52" height="30" fill="#13171d" stroke="#343d49"/>
+<text x="576" y="276" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#bdc7d3">1 天</text>
+<rect x="815" y="256" width="133" height="30" fill="#13171d" stroke="#343d49"/>
+<text x="825" y="276" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#bdc7d3">工具  全部    ▾</text>
+<rect x="956" y="256" width="148" height="30" fill="#13171d" stroke="#343d49"/>
+<text x="966" y="276" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#bdc7d3">来源  全部     ▾</text>
+<path d="M122 527 L1080 527" stroke="#272e37"/>
+<text x="65" y="531" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#98a2ad">0</text>
+<path d="M122 479 L1080 479" stroke="#272e37"/>
+<text x="65" y="483" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#98a2ad">5K</text>
+<path d="M122 431 L1080 431" stroke="#272e37"/>
+<text x="65" y="435" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#98a2ad">10K</text>
+<path d="M122 383 L1080 383" stroke="#272e37"/>
+<text x="65" y="387" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#98a2ad">15K</text>
+<path d="M122 335 L1080 335" stroke="#272e37"/>
+<text x="65" y="339" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#98a2ad">20K</text>
+<polyline points="141.9,527.0 181.7,527.0 221.5,517.4 261.3,527.0 301.1,527.0 340.9,527.0 380.7,507.8 420.5,517.4 460.3,488.6 500.1,450.2 539.9,383.0 579.7,459.8 619.5,498.2 659.3,488.6 699.1,507.8 738.9,517.4 778.7,527.0 818.5,527.0" fill="none" stroke="#5fd4e6" stroke-width="2.5"/>
+<polyline points="141.9,527.0 181.7,517.4 221.5,527.0 261.3,527.0 301.1,527.0 340.9,517.4 380.7,527.0 420.5,498.2 460.3,479.0 500.1,507.8 539.9,469.4 579.7,488.6 619.5,450.2 659.3,507.8 699.1,440.6 738.9,402.2 778.7,469.4 818.5,507.8" fill="none" stroke="#ce99ff" stroke-width="2.5"/>
+<polyline points="141.9,527.0 181.7,527.0 221.5,527.0 261.3,517.4 301.1,527.0 340.9,527.0 380.7,517.4 420.5,527.0 460.3,507.8 500.1,517.4 539.9,507.8 579.7,517.4 619.5,498.2 659.3,527.0 699.1,488.6 738.9,507.8 778.7,479.0 818.5,459.8" fill="none" stroke="#ffc270" stroke-width="2.5"/>
+<text x="106.0" y="552" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#c4cdd8">00:00</text>
+<text x="225.39999999999998" y="552" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#c4cdd8">03:00</text>
+<text x="344.79999999999995" y="552" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#c4cdd8">06:00</text>
+<text x="464.2" y="552" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#c4cdd8">09:00</text>
+<text x="583.5999999999999" y="552" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#c4cdd8">12:00</text>
+<text x="703.0" y="552" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#c4cdd8">15:00</text>
+<text x="822.4" y="552" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#c4cdd8">18:00</text>
+<text x="941.8" y="552" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#c4cdd8">21:00</text>
+<text x="1061.1999999999998" y="552" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#c4cdd8">24:00</text>
+<path d="M539.9 332 L539.9 527" stroke="#9fa9b5"/>
+<circle cx="539.9" cy="383.0" r="4.5" fill="#5fd4e6" stroke="#07080a"/>
+<circle cx="539.9" cy="469.4" r="4.5" fill="#ce99ff" stroke="#07080a"/>
+<circle cx="539.9" cy="507.8" r="4.5" fill="#ffc270" stroke="#07080a"/>
+<rect x="570" y="309" width="240" height="125" fill="#171c23" stroke="#546170"/>
+<text x="585" y="333" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="15" font-weight="650" fill="#e6ebf0">10:00 – 11:00</text>
+<text x="585" y="356" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#5fd4e6">Sonnet 4.5</text>
+<text x="744" y="356" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#c4cdd8">15,000</text>
+<text x="585" y="377" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#ce99ff">Opus 4.5</text>
+<text x="744" y="377" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#c4cdd8">6,000</text>
+<text x="585" y="398" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#ffc270">Haiku 4.5</text>
+<text x="744" y="398" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#c4cdd8">2,000</text>
+<text x="585" y="422" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#63efbc">查看这一小时  →</text>
+<rect x="122" y="580" width="956" height="31" fill="#131a23" stroke="#3d4756"/>
+<polyline points="141.9,607.0 181.7,606.1 221.5,606.1 261.3,606.1 301.1,607.0 340.9,606.1 380.7,604.3 420.5,603.4 460.3,597.1 500.1,597.1 539.9,586.3 579.7,596.2 619.5,594.4 659.3,601.6 699.1,593.5 738.9,592.6 778.7,597.1 818.5,598.9" stroke="#8296b2" fill="none"/>
+<rect x="122" y="580" width="6" height="31" fill="#93a5be" stroke="none"/>
+<rect x="1072" y="580" width="6" height="31" fill="#93a5be" stroke="none"/>
+<path d="M122 650 L144 650" stroke="#5fd4e6"/>
+<text x="153" y="655" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="14" font-weight="400" fill="#c4cdd8">Sonnet 4.5</text>
+<path d="M286 650 L308 650" stroke="#ce99ff"/>
+<text x="317" y="655" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="14" font-weight="400" fill="#c4cdd8">Opus 4.5</text>
+<path d="M450 650 L472 650" stroke="#ffc270"/>
+<text x="481" y="655" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="14" font-weight="400" fill="#c4cdd8">Haiku 4.5</text>
+<text x="873" y="655" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#98a2ad">已导入至今天 18:00</text>
+<text x="32" y="721" font-family="IBM Plex Sans, PingFang SC, sans-serif" font-size="13" font-weight="400" fill="#8a94a2">本地用量  /  Claude Code · Codex</text>
+</svg>
