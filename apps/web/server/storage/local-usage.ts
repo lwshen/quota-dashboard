@@ -23,7 +23,7 @@ export function parseLocalUsageReport(value: unknown, now: number): LocalUsageRe
   const report = asObject(value);
   if (report?.version !== 1 || !isLabel(report.source) || !isCount(report.capturedAt)
     || report.capturedAt > now + 5 * MINUTE_MS || !Array.isArray(report.reports)
-    || report.reports.length < 1 || report.reports.length > 2) return null;
+    || report.reports.length < 1) return null;
 
   const latestMinute = Math.floor(report.capturedAt / MINUTE_MS);
   const tools = new Set<LocalUsageTool>();

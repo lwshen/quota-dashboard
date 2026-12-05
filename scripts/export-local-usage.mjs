@@ -1,3 +1,4 @@
+import { antigravityEvents } from "./antigravity-usage.mjs";
 import { createReadStream } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -20,7 +21,7 @@ function configuredPaths(value) {
     .map((path) => resolve(path === "~" ? homedir() : path.replace(/^~\//, `${homedir()}/`))) ?? [];
 }
 
-async function* jsonlFiles(directory, optional = true) {
+async function* usageFiles(directory, extension, optional = true) {
   let entries;
   try {
     entries = await readdir(directory, { withFileTypes: true });
@@ -30,8 +31,8 @@ async function* jsonlFiles(directory, optional = true) {
   }
   for (const entry of entries) {
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) yield* jsonlFiles(path, false);
-    if (entry.isFile() && entry.name.endsWith(".jsonl")) yield path;
+    if (entry.isDirectory()) yield* usageFiles(path, extension, false);
+    if (entry.isFile() && entry.name.endsWith(extension)) yield path;
   }
 }
 
@@ -99,7 +100,7 @@ async function* codexEvents(path) {
   }
 }
 
-async function collect(tool, paths, events, startMinute, capturedAt) {
+async function collect(tool, paths, events, startMinute, capturedAt, extension = ".jsonl") {
   const seenFiles = new Set();
   const finalEvents = new Map();
   const buckets = new Map();
@@ -116,7 +117,7 @@ async function collect(tool, paths, events, startMinute, capturedAt) {
   };
 
   for (const directory of paths) {
-    for await (const file of jsonlFiles(directory)) {
+    for await (const file of usageFiles(directory, extension)) {
       if (seenFiles.has(file)) continue;
       seenFiles.add(file);
       for await (const { time, id, model: rawModel, ...tokens } of events(file)) {
@@ -154,11 +155,21 @@ async function buildReport(source) {
   const codexPaths = (codexHomes.length ? codexHomes : [join(homedir(), ".codex")])
     .flatMap((home) => [join(home, "sessions"), join(home, "archived_sessions")]);
 
+  const configuredAgyHomes = configuredPaths(process.env.ANTIGRAVITY_HOME);
+  const agyHomes = configuredAgyHomes.length ? configuredAgyHomes : ["antigravity", "antigravity-cli", "antigravity-ide"]
+    .map((name) => join(homedir(), ".gemini", name));
+  const agyPaths = agyHomes.flatMap((home) => [join(home, "conversations"), join(home, "conversations_archive")]);
+
   const reports = (await Promise.all([
     collect("claude", claudePaths, claudeEvents, startMinute, capturedAt),
     collect("codex", codexPaths, codexEvents, startMinute, capturedAt),
+    collect("antigravity", agyPaths, antigravityEvents, startMinute, capturedAt, ".db").catch((error) => {
+      // A partial snapshot would replace previously imported minutes for this tool.
+      console.error(`Skipping Antigravity for this export: ${error.message}`);
+      return null;
+    }),
   ])).filter(Boolean);
-  if (!reports.length) throw new Error("No Claude Code or Codex usage events found in the configured log directories.");
+  if (!reports.length) throw new Error("No Claude Code, Codex or Antigravity usage events found in the configured log directories.");
   return { version: 1, source, capturedAt, reports };
 }
 

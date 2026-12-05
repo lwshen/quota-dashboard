@@ -1,12 +1,13 @@
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require("node:fs");
+const { DatabaseSync } = require("node:sqlite");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { test } = require("node:test");
 const { createWebLoader, webRequire } = require("./helpers/load-web.cjs");
 
-test("the local exporter deduplicates Claude and Codex records within minute buckets", (t) => {
+test("the local exporter deduplicates Claude, Codex and Antigravity records within minute buckets", (t) => {
   const root = mkdtempSync(join(tmpdir(), "quota-local-usage-logs-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const claudeProjects = join(root, "projects");
@@ -44,8 +45,30 @@ test("the local exporter deduplicates Claude and Codex records within minute buc
   ].map((entry) => JSON.stringify(entry)).join("\n");
   writeFileSync(join(codexSessions, "test.jsonl"), codexLog);
 
+  // The same generator is present in an active conversation and an archived copy.
+  const agyHome = join(root, "antigravity");
+  const varint = (value) => {
+    const bytes = [];
+    while (value >= 128) {
+      bytes.push(128 + value % 128);
+      value = Math.floor(value / 128);
+    }
+    return [...bytes, value];
+  };
+  const nested = (field, bytes) => [...varint(field * 8 + 2), ...varint(bytes.length), ...bytes];
+  for (const dir of ["conversations", "conversations_archive"]) {
+    mkdirSync(join(agyHome, dir), { recursive: true });
+    const db = new DatabaseSync(join(agyHome, dir, "copy.db"));
+    db.exec("CREATE TABLE steps(idx INTEGER PRIMARY KEY, metadata BLOB); CREATE TABLE gen_metadata(idx INTEGER PRIMARY KEY, data BLOB)");
+    const step = nested(1, [8, ...varint(minute * 60)]);
+    const usage = [16, 100, 24, 20, 32, 5, 40, 30, ...nested(7, Buffer.from("private-id"))];
+    const chat = [...nested(4, usage), ...nested(19, Buffer.from("gemini"))];
+    db.prepare("INSERT INTO steps VALUES (130, ?)").run(Buffer.from(step));
+    db.prepare("INSERT INTO gen_metadata VALUES (0, ?)").run(Buffer.from([...nested(2, varint(130)), ...nested(1, chat)]));
+    db.close();
+  }
   const output = execFileSync(process.execPath, [join(__dirname, "../../../scripts/export-local-usage.mjs"), "Device A"], {
-    encoding: "utf8", env: { ...process.env, CLAUDE_PROJECTS_DIR: claudeProjects, CODEX_HOME: join(root, "codex") },
+    encoding: "utf8", env: { ...process.env, ANTIGRAVITY_HOME: agyHome, CLAUDE_PROJECTS_DIR: claudeProjects, CODEX_HOME: join(root, "codex") },
   });
   assert.doesNotMatch(output, /private|request|sessionId/);
   const { reports } = JSON.parse(output);
@@ -58,7 +81,12 @@ test("the local exporter deduplicates Claude and Codex records within minute buc
       { minute, model: "gpt-codex", input: 50, output: 25, cacheWrite: 0, cacheRead: 50, total: 125 },
       { minute: minute + 2, model: "gpt-codex", input: 20, output: 7, cacheWrite: 0, cacheRead: 20, total: 47 },
     ] },
+    { tool: "antigravity", from: minute, buckets: [
+      { minute, model: "gemini", input: 100, output: 20, cacheWrite: 5, cacheRead: 30, total: 155 },
+    ] },
   ]);
+  const { parseLocalUsageReport } = createWebLoader().load("server/storage/local-usage");
+  assert.ok(parseLocalUsageReport(JSON.parse(output), Date.now()));
 });
 
 test("local usage snapshots replace atomically, filter by model and preserve coverage gaps", (t) => {
