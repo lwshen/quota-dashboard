@@ -1,18 +1,26 @@
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
-const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require("node:fs");
+const { execFileSync, spawnSync } = require("node:child_process");
+const { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { test } = require("node:test");
 const { createWebLoader, webRequire } = require("./helpers/load-web.cjs");
 
-test("the local exporter deduplicates Claude and Codex records within minute buckets", (t) => {
+test("the local exporter deduplicates Claude, Codex and Antigravity records within minute buckets", (t) => {
   const root = mkdtempSync(join(tmpdir(), "quota-local-usage-logs-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const claudeProjects = join(root, "projects");
   const codexSessions = join(root, "codex", "sessions");
+  const agyHome = join(root, "antigravity");
+  const agyCopyHome = join(root, "antigravity-copy");
+  const agyConvLogs = join(agyHome, "brain", "private-conv-id", ".system_generated", "logs");
+  const agyCopyLogs = join(agyCopyHome, "brain", "private-conv-id", ".system_generated", "logs");
+  const agyLegacyLogs = join(agyHome, "brain", "legacy-conv-id", ".system_generated", "logs");
   mkdirSync(claudeProjects, { recursive: true });
   mkdirSync(codexSessions, { recursive: true });
+  mkdirSync(agyConvLogs, { recursive: true });
+  mkdirSync(agyCopyLogs, { recursive: true });
+  mkdirSync(agyLegacyLogs, { recursive: true });
   const minute = Math.floor(Date.now() / 60_000) - 120;
   const timing = (offset) => new Date((minute + offset) * 60_000).toISOString();
   const claude = {
@@ -44,10 +52,27 @@ test("the local exporter deduplicates Claude and Codex records within minute buc
   ].map((entry) => JSON.stringify(entry)).join("\n");
   writeFileSync(join(codexSessions, "test.jsonl"), codexLog);
 
+  const agyTranscript = [
+    { step_index: 0, type: "USER_INPUT", created_at: timing(0), content: "private prompt" },
+    { step_index: 1, type: "PLANNER_RESPONSE", created_at: timing(0), model: "gemini-4-neon-high", input_tokens: 30, cache_read_tokens: 200, output_tokens: 10, thinking: "private thought" },
+    // Compaction checkpoints omit `model` and should inherit the active conversation model.
+    { step_index: 2, type: "CHECKPOINT", created_at: timing(1), input_tokens: 12, cache_read_tokens: 240, output_tokens: 8 },
+  ].map((entry) => JSON.stringify(entry)).join("\n");
+  writeFileSync(join(agyConvLogs, "transcript.jsonl"), `${agyTranscript}\n{`);
+  // transcript_full.jsonl mirrors transcript.jsonl and must not be double-counted.
+  writeFileSync(join(agyConvLogs, "transcript_full.jsonl"), agyTranscript);
+  // A copied brain directory repeats the same conversation ID and step indices and must deduplicate.
+  writeFileSync(join(agyCopyLogs, "transcript.jsonl"), agyTranscript);
+  // Older Antigravity transcripts omitted `model` and fall back to "unknown".
+  writeFileSync(join(agyLegacyLogs, "transcript.jsonl"), JSON.stringify({
+    step_index: 1, type: "PLANNER_RESPONSE", created_at: timing(2), input_tokens: 5, cache_read_tokens: 0, output_tokens: 4,
+  }));
+
   const output = execFileSync(process.execPath, [join(__dirname, "../../../scripts/export-local-usage.mjs"), "Device A"], {
-    encoding: "utf8", env: { ...process.env, CLAUDE_PROJECTS_DIR: claudeProjects, CODEX_HOME: join(root, "codex") },
+    encoding: "utf8",
+    env: { ...process.env, CLAUDE_PROJECTS_DIR: claudeProjects, CODEX_HOME: join(root, "codex"), ANTIGRAVITY_HOME: `${agyHome},${agyCopyHome}` },
   });
-  assert.doesNotMatch(output, /private|request|sessionId/);
+  assert.doesNotMatch(output, /private|request|sessionId|thought/);
   const { reports } = JSON.parse(output);
   assert.deepEqual(reports, [
     { tool: "claude", from: minute, buckets: [
@@ -57,6 +82,11 @@ test("the local exporter deduplicates Claude and Codex records within minute buc
     { tool: "codex", from: minute, buckets: [
       { minute, model: "gpt-codex", input: 50, output: 25, cacheWrite: 0, cacheRead: 50, total: 125 },
       { minute: minute + 2, model: "gpt-codex", input: 20, output: 7, cacheWrite: 0, cacheRead: 20, total: 47 },
+    ] },
+    { tool: "antigravity", from: minute, buckets: [
+      { minute, model: "gemini-4-neon-high", input: 30, output: 10, cacheWrite: 0, cacheRead: 200, total: 240 },
+      { minute: minute + 1, model: "gemini-4-neon-high", input: 12, output: 8, cacheWrite: 0, cacheRead: 240, total: 260 },
+      { minute: minute + 2, model: "unknown", input: 5, output: 4, cacheWrite: 0, cacheRead: 0, total: 9 },
     ] },
   ]);
 });
@@ -221,4 +251,117 @@ test("daily and model costs reconcile across devices and preserve unknown prices
   assert.equal(summary(null).days.get("2026-12-01").total.usd, 13.4);
   assert.equal(summary("Laptop").total.usd, 6.7);
   assert.equal(summary("Laptop").days.get("2026-12-02").total.usd, 0);
+});
+
+test("reports accept all three local tools and price Antigravity models including effort suffixes", (t) => {
+  const loader = createWebLoader((name) => name === "@/runtime/env" ? { ENV: { dbPath: ":memory:" } } : undefined);
+  t.after(() => loader.load("server/storage/db").db().close());
+  const { parseLocalUsageReport, readLocalUsageTrend, saveLocalUsageReport } = loader.load("server/storage/local-usage");
+  const { estimateLocalUsageUsd } = loader.load("server/usage/local-usage-prices");
+  const start = 30_000_000;
+  const now = (start + 60) * 60_000;
+  const geminiCounts = { input: 1_000_000, output: 100_000, cacheWrite: 0, cacheRead: 2_000_000, total: 3_100_000 };
+  const claudeCounts = { input: 1_000_000, output: 100_000, cacheWrite: 100_000, cacheRead: 1_000_000, total: 2_200_000 };
+  const report = {
+    version: 1, source: "Device A", capturedAt: now,
+    reports: [
+      { tool: "claude", from: start, buckets: [] },
+      { tool: "codex", from: start, buckets: [] },
+      {
+        tool: "antigravity", from: start,
+        buckets: [
+          { minute: start, model: "gemini-4-neon-high", ...geminiCounts },
+          { minute: start + 1, model: "claude-opus-5-5-medium", ...claudeCounts },
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(parseLocalUsageReport(report, now), report);
+  assert.equal(saveLocalUsageReport(report, now), 3);
+
+  const trend = readLocalUsageTrend([start, start + 60], { source: "Device A", tool: "antigravity", model: null });
+  assert.deepEqual(trend.tools, ["antigravity", "claude", "codex"]);
+  assert.deepEqual(trend.models, ["claude-opus-5-5-medium", "gemini-4-neon-high"]);
+  const models = Object.fromEntries(trend.points[0].models.map((entry) => [entry.model, entry.usd]));
+  assert.equal(models["gemini-4-neon-high"], 4.8);
+  assert.equal(models["claude-opus-5-5-medium"], 6.7);
+  assert.equal(estimateLocalUsageUsd("gemini-2.5-pro", geminiCounts), 2.5);
+  assert.equal(estimateLocalUsageUsd("gemini-4-neon-high", { ...geminiCounts, cacheWrite: 1 }), null);
+});
+
+test("the local exporter skips a tool that fails to read without blocking other tools", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "quota-local-usage-err-"));
+  const restore = [];
+  t.after(() => {
+    for (const target of restore) {
+      try { chmodSync(target, 0o700); } catch {}
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const claudeProjects = join(root, "projects");
+  const codexSessions = join(root, "codex", "sessions");
+  mkdirSync(claudeProjects, { recursive: true });
+  mkdirSync(codexSessions, { recursive: true });
+  const minute = Math.floor(Date.now() / 60_000) - 60;
+  const timestamp = new Date(minute * 60_000).toISOString();
+  writeFileSync(join(claudeProjects, "ok.jsonl"), JSON.stringify({
+    timestamp, requestId: "r1",
+    message: { id: "m1", model: "sonnet", usage: { input_tokens: 10, output_tokens: 5 } },
+  }));
+  writeFileSync(join(codexSessions, "ok.jsonl"), [
+    { timestamp, type: "turn_context", payload: { model: "gpt-codex" } },
+    { timestamp, type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { input_tokens: 20, output_tokens: 4, total_tokens: 24 } } } },
+  ].map((entry) => JSON.stringify(entry)).join("\n"));
+
+  const runExporter = (env) => spawnSync(process.execPath, [join(__dirname, "../../../scripts/export-local-usage.mjs"), "Device A"], {
+    encoding: "utf8", env: { ...process.env, ...env },
+  });
+
+  // Case 1: Antigravity brain path is unreadable (EACCES when non-root, ENOTDIR fallback for root).
+  const badDirHome = join(root, "agy-bad-dir");
+  mkdirSync(badDirHome, { recursive: true });
+  const badBrain = join(badDirHome, "brain");
+  if (process.getuid?.() !== 0) {
+    mkdirSync(badBrain, { recursive: true });
+    chmodSync(badBrain, 0o000);
+    restore.push(badBrain);
+  } else {
+    writeFileSync(badBrain, "not-a-directory");
+  }
+  const dirFailure = runExporter({ CLAUDE_PROJECTS_DIR: claudeProjects, CODEX_HOME: join(root, "codex"), ANTIGRAVITY_HOME: badDirHome });
+  assert.equal(dirFailure.status, 0);
+  assert.match(dirFailure.stderr, /Skipping antigravity usage:/);
+  assert.deepEqual(JSON.parse(dirFailure.stdout).reports.map((report) => report.tool), ["claude", "codex"]);
+
+  // Case 2: One Antigravity transcript fails to read; omit the partial antigravity report while keeping Claude and Codex.
+  const badFileHome = join(root, "agy-bad-file");
+  const goodLogs = join(badFileHome, "brain", "conv-ok", ".system_generated", "logs");
+  const badLogs = join(badFileHome, "brain", "conv-bad", ".system_generated", "logs");
+  mkdirSync(goodLogs, { recursive: true });
+  mkdirSync(badLogs, { recursive: true });
+  writeFileSync(join(goodLogs, "transcript.jsonl"), JSON.stringify({
+    step_index: 1, created_at: timestamp, model: "gemini-4-neon-high", input_tokens: 10, output_tokens: 2,
+  }));
+  const badTranscript = join(badLogs, "transcript.jsonl");
+  if (process.getuid?.() !== 0) {
+    writeFileSync(badTranscript, "{}");
+    chmodSync(badTranscript, 0o000);
+    restore.push(badTranscript);
+  } else {
+    mkdirSync(badTranscript);
+  }
+  const fileFailure = runExporter({ CLAUDE_PROJECTS_DIR: claudeProjects, CODEX_HOME: join(root, "codex"), ANTIGRAVITY_HOME: badFileHome });
+  assert.equal(fileFailure.status, 0);
+  assert.match(fileFailure.stderr, /Skipping antigravity usage:/);
+  assert.deepEqual(JSON.parse(fileFailure.stdout).reports.map((report) => report.tool), ["claude", "codex"]);
+
+  // Case 3: When no other tool produced events, surface the read error rather than reporting empty directories.
+  const onlyFailed = runExporter({
+    CLAUDE_PROJECTS_DIR: join(root, "missing-claude"),
+    CODEX_HOME: join(root, "missing-codex"),
+    ANTIGRAVITY_HOME: badFileHome,
+  });
+  assert.equal(onlyFailed.status, 1);
+  assert.doesNotMatch(onlyFailed.stderr, /No Claude Code/);
 });

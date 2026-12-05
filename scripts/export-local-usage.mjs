@@ -1,7 +1,7 @@
 import { createReadStream } from "node:fs";
-import { readdir } from "node:fs/promises";
+import { access, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -35,14 +35,36 @@ async function* jsonlFiles(directory, optional = true) {
   }
 }
 
-async function* logEntries(path) {
+async function* antigravityFiles(directory) {
+  let entries;
+  try {
+    entries = await readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw error;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    // Read only compact transcript.jsonl; transcript_full.jsonl mirrors the same token counts.
+    const path = join(directory, entry.name, ".system_generated", "logs", "transcript.jsonl");
+    try {
+      await access(path);
+    } catch (error) {
+      if (error.code === "ENOENT" || error.code === "ENOTDIR") continue;
+      throw error;
+    }
+    yield path;
+  }
+}
+
+async function* logEntries(path, timeField = "timestamp") {
   const stream = createReadStream(path, { encoding: "utf8" });
   const lines = createInterface({ input: stream, crlfDelay: Infinity });
   for await (const line of lines) {
     let entry;
     try { entry = JSON.parse(line); } catch { continue; }
-    if (!entry || typeof entry.timestamp !== "string") continue;
-    const time = Date.parse(entry.timestamp);
+    if (!entry || typeof entry[timeField] !== "string") continue;
+    const time = Date.parse(entry[timeField]);
     if (Number.isFinite(time)) yield { entry, time };
   }
 }
@@ -99,7 +121,25 @@ async function* codexEvents(path) {
   }
 }
 
-async function collect(tool, paths, events, startMinute, capturedAt) {
+async function* antigravityEvents(path) {
+  const conversationId = basename(dirname(dirname(dirname(path))));
+  let model;
+  for await (const { entry, time } of logEntries(path, "created_at")) {
+    if (label(entry.model)) model = entry.model;
+    if (!count(entry.input_tokens) || !count(entry.output_tokens)) continue;
+    const input = entry.input_tokens;
+    const output = entry.output_tokens;
+    const cacheWrite = count(entry.cache_write_tokens) ? entry.cache_write_tokens
+      : count(entry.cache_creation_tokens) ? entry.cache_creation_tokens : 0;
+    const cacheRead = count(entry.cache_read_tokens) ? entry.cache_read_tokens : 0;
+    // Compaction checkpoints omit `model` but run on the active conversation model.
+    const eventModel = label(entry.model) ? entry.model : model;
+    const id = count(entry.step_index) ? JSON.stringify([conversationId, entry.step_index, entry.created_at]) : null;
+    yield { time, id, model: eventModel, input, output, cacheWrite, cacheRead, total: input + output + cacheWrite + cacheRead };
+  }
+}
+
+async function collect(tool, paths, events, startMinute, capturedAt, findFiles = jsonlFiles) {
   const seenFiles = new Set();
   const finalEvents = new Map();
   const buckets = new Map();
@@ -116,7 +156,7 @@ async function collect(tool, paths, events, startMinute, capturedAt) {
   };
 
   for (const directory of paths) {
-    for await (const file of jsonlFiles(directory)) {
+    for await (const file of findFiles(directory)) {
       if (seenFiles.has(file)) continue;
       seenFiles.add(file);
       for await (const { time, id, model: rawModel, ...tokens } of events(file)) {
@@ -139,7 +179,8 @@ async function collect(tool, paths, events, startMinute, capturedAt) {
   }
   for (const event of finalEvents.values()) add(event);
 
-  return firstMinute === Infinity ? null : { tool, from: Math.max(startMinute, firstMinute), buckets: [...buckets.values()] };
+  const sorted = [...buckets.values()].sort((a, b) => a.minute - b.minute || a.model.localeCompare(b.model));
+  return firstMinute === Infinity ? null : { tool, from: Math.max(startMinute, firstMinute), buckets: sorted };
 }
 
 async function buildReport(source) {
@@ -148,17 +189,44 @@ async function buildReport(source) {
   const projectOverride = configuredPaths(process.env.CLAUDE_PROJECTS_DIR);
   const claudeHomes = configuredPaths(process.env.CLAUDE_CONFIG_DIR);
   const codexHomes = configuredPaths(process.env.CODEX_HOME);
+  const antigravityHomes = configuredPaths(process.env.ANTIGRAVITY_HOME);
   const claudePaths = projectOverride.length ? projectOverride : (
     claudeHomes.length ? claudeHomes : [join(homedir(), ".claude"), join(homedir(), ".config", "claude")]
   ).map((home) => join(home, "projects"));
   const codexPaths = (codexHomes.length ? codexHomes : [join(homedir(), ".codex")])
     .flatMap((home) => [join(home, "sessions"), join(home, "archived_sessions")]);
+  const antigravityPaths = (antigravityHomes.length ? antigravityHomes : [
+    join(homedir(), ".gemini", "antigravity"),
+    join(homedir(), ".gemini", "antigravity-cli"),
+    join(homedir(), ".gemini", "antigravity-ide"),
+  ]).map((home) => join(home, "brain"));
 
-  const reports = (await Promise.all([
-    collect("claude", claudePaths, claudeEvents, startMinute, capturedAt),
-    collect("codex", codexPaths, codexEvents, startMinute, capturedAt),
-  ])).filter(Boolean);
-  if (!reports.length) throw new Error("No Claude Code or Codex usage events found in the configured log directories.");
+  const collectors = [
+    ["claude", claudePaths, claudeEvents],
+    ["codex", codexPaths, codexEvents],
+    ["antigravity", antigravityPaths, antigravityEvents, antigravityFiles],
+  ];
+  // Isolate read errors per tool so one unreadable log directory cannot abort other tools' uploads,
+  // and omit the failed tool rather than uploading a partial snapshot that would overwrite prior data.
+  const results = await Promise.allSettled(
+    collectors.map(([tool, paths, events, findFiles]) => collect(tool, paths, events, startMinute, capturedAt, findFiles)),
+  );
+  const reports = [];
+  const errors = [];
+  for (const [index, result] of results.entries()) {
+    if (result.status === "fulfilled") {
+      if (result.value) reports.push(result.value);
+      continue;
+    }
+    const tool = collectors[index][0];
+    const message = result.reason instanceof Error ? result.reason.message : String(result.reason);
+    console.error(`[${new Date().toISOString()}] Skipping ${tool} usage: ${message}`);
+    errors.push(result.reason);
+  }
+  if (!reports.length) {
+    if (errors.length) throw errors[0];
+    throw new Error("No Claude Code, Codex, or Antigravity usage events found in the configured log directories.");
+  }
   return { version: 1, source, capturedAt, reports };
 }
 

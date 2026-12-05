@@ -1,5 +1,5 @@
 import {
-  DAY_MINUTES, MAX_RANGE_MINUTES, MINUTE_MS, TOKEN_FIELDS, emptyTokenCounts, isLocalUsageTool,
+  DAY_MINUTES, LOCAL_USAGE_TOOLS, MAX_RANGE_MINUTES, MINUTE_MS, TOKEN_FIELDS, emptyTokenCounts, isLocalUsageTool,
   type LocalUsagePoint, type LocalUsageReport, type LocalUsageTool, type LocalUsageTrend, type TokenCounts,
 } from "@/shared/local-usage";
 import { estimateLocalUsageUsd } from "@/server/usage/local-usage-prices";
@@ -23,7 +23,7 @@ export function parseLocalUsageReport(value: unknown, now: number): LocalUsageRe
   const report = asObject(value);
   if (report?.version !== 1 || !isLabel(report.source) || !isCount(report.capturedAt)
     || report.capturedAt > now + 5 * MINUTE_MS || !Array.isArray(report.reports)
-    || report.reports.length < 1 || report.reports.length > 2) return null;
+    || report.reports.length < 1 || report.reports.length > Object.keys(LOCAL_USAGE_TOOLS).length) return null;
 
   const latestMinute = Math.floor(report.capturedAt / MINUTE_MS);
   const tools = new Set<LocalUsageTool>();
