@@ -1,4 +1,4 @@
-export const LOCAL_USAGE_TOOLS = { claude: "Claude Code", codex: "Codex" } as const;
+export const LOCAL_USAGE_TOOLS = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" } as const;
 export type LocalUsageTool = keyof typeof LOCAL_USAGE_TOOLS;
 export type LocalUsagePreset = "today" | "7d" | "30d" | "mtd";
 export type LocalUsageRange = LocalUsagePreset | { start: number; end: number };

@@ -32,6 +32,26 @@ const rates: Record<string, Rates> = {
   "claude-sonnet-5": [2.0, 10.0, 2.5, 0.2],
   "claude-sonnet-5-5": [2.0, 10.0, 2.5, 0.1],
   "claude-sonnet-latest": [2.0, 10.0, 2.5, 0.1],
+  "gemini-2.5-flash": [0.3, 2.5, null, 0.03],
+  "gemini-2.5-flash-lite": [0.1, 0.4, null, 0.01],
+  "gemini-2.5-flash-lite-preview-09-2025": [0.1, 0.4, null, 0.01],
+  "gemini-2.5-flash-preview-09-2025": [0.3, 2.5, null, 0.03],
+  "gemini-2.5-pro": [1.25, 10.0, null, 0.125],
+  "gemini-3-flash-preview": [0.5, 3.0, null, 0.05],
+  "gemini-3.1-flash-lite": [0.25, 1.5, null, 0.025],
+  "gemini-3.1-flash-lite-preview": [0.25, 1.5, null, 0.025],
+  "gemini-3.1-pro-preview": [2.0, 12.0, null, 0.2],
+  "gemini-3.1-pro-preview-customtools": [2.0, 12.0, null, 0.2],
+  "gemini-3.5-flash": [1.5, 9.0, null, 0.15],
+  "gemini-3.5-flash-lite": [0.3, 2.5, null, 0.03],
+  "gemini-3.6-flash": [0.75, 3.75, null, 0.075],
+  "gemini-3.7-flash": [0.75, 3.75, null, 0.075],
+  "gemini-3.8-flash": [0.75, 3.75, null, 0.075],
+  "gemini-3.8-flash-cyber": [1.5, 7.5, null, 0.15],
+  "gemini-4-argon": [4.0, 20.0, null, 0.2],
+  "gemini-4-carbon": [4.0, 20.0, null, 0.2],
+  "gemini-4-hydrogen": [1.5, 7.5, null, 0.075],
+  "gemini-4-neon": [3.0, 15.0, null, 0.15],
   "gpt-5": [1.25, 10.0, null, 0.125],
   "gpt-5-2025-08-07": [1.25, 10.0, null, 0.125],
   "gpt-5-chat": [1.25, 10.0, null, 0.125],
@@ -107,9 +127,17 @@ const rates: Record<string, Rates> = {
   "o4-mini-deep-research-2025-06-26": [2.0, 8.0, null, 0.5],
 };
 
+function resolveRates(model: string): Rates | undefined {
+  if (Object.hasOwn(rates, model)) return rates[model];
+  // Antigravity appends reasoning-effort suffixes (e.g. "-high", "-medium") to base model IDs.
+  const base = model.replace(/-(?:minimal|low|medium|high|thinking)$/, "");
+  return base !== model && Object.hasOwn(rates, base) ? rates[base] : undefined;
+}
+
 export function estimateLocalUsageUsd(model: string, tokens: TokenCounts): number | null {
-  if (!Object.hasOwn(rates, model)) return tokens.total === 0 ? 0 : null;
-  const [input, output, write, read] = rates[model]!;
+  const rate = resolveRates(model);
+  if (!rate) return tokens.total === 0 ? 0 : null;
+  const [input, output, write, read] = rate;
   if ((tokens.cacheWrite && write === null) || (tokens.cacheRead && read === null)) return null;
   return (tokens.input * input + tokens.output * output + tokens.cacheWrite * (write ?? 0)
     + tokens.cacheRead * (read ?? 0)) / 1_000_000;
