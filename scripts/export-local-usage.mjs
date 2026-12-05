@@ -50,7 +50,7 @@ async function* antigravityFiles(directory) {
     try {
       await access(path);
     } catch (error) {
-      if (error.code === "ENOENT") continue;
+      if (error.code === "ENOENT" || error.code === "ENOTDIR") continue;
       throw error;
     }
     yield path;
@@ -201,12 +201,32 @@ async function buildReport(source) {
     join(homedir(), ".gemini", "antigravity-ide"),
   ]).map((home) => join(home, "brain"));
 
-  const reports = (await Promise.all([
-    collect("claude", claudePaths, claudeEvents, startMinute, capturedAt),
-    collect("codex", codexPaths, codexEvents, startMinute, capturedAt),
-    collect("antigravity", antigravityPaths, antigravityEvents, startMinute, capturedAt, antigravityFiles),
-  ])).filter(Boolean);
-  if (!reports.length) throw new Error("No Claude Code, Codex, or Antigravity usage events found in the configured log directories.");
+  const collectors = [
+    ["claude", claudePaths, claudeEvents],
+    ["codex", codexPaths, codexEvents],
+    ["antigravity", antigravityPaths, antigravityEvents, antigravityFiles],
+  ];
+  // Isolate read errors per tool so one unreadable log directory cannot abort other tools' uploads,
+  // and omit the failed tool rather than uploading a partial snapshot that would overwrite prior data.
+  const results = await Promise.allSettled(
+    collectors.map(([tool, paths, events, findFiles]) => collect(tool, paths, events, startMinute, capturedAt, findFiles)),
+  );
+  const reports = [];
+  const errors = [];
+  for (const [index, result] of results.entries()) {
+    if (result.status === "fulfilled") {
+      if (result.value) reports.push(result.value);
+      continue;
+    }
+    const tool = collectors[index][0];
+    const message = result.reason instanceof Error ? result.reason.message : String(result.reason);
+    console.error(`[${new Date().toISOString()}] Skipping ${tool} usage: ${message}`);
+    errors.push(result.reason);
+  }
+  if (!reports.length) {
+    if (errors.length) throw errors[0];
+    throw new Error("No Claude Code, Codex, or Antigravity usage events found in the configured log directories.");
+  }
   return { version: 1, source, capturedAt, reports };
 }
 

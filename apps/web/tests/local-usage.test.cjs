@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
-const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require("node:fs");
+const { execFileSync, spawnSync } = require("node:child_process");
+const { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { test } = require("node:test");
@@ -287,4 +287,81 @@ test("reports accept all three local tools and price Antigravity models includin
   assert.equal(models["claude-opus-5-5-medium"], 6.7);
   assert.equal(estimateLocalUsageUsd("gemini-2.5-pro", geminiCounts), 2.5);
   assert.equal(estimateLocalUsageUsd("gemini-4-neon-high", { ...geminiCounts, cacheWrite: 1 }), null);
+});
+
+test("the local exporter skips a tool that fails to read without blocking other tools", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "quota-local-usage-err-"));
+  const restore = [];
+  t.after(() => {
+    for (const target of restore) {
+      try { chmodSync(target, 0o700); } catch {}
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const claudeProjects = join(root, "projects");
+  const codexSessions = join(root, "codex", "sessions");
+  mkdirSync(claudeProjects, { recursive: true });
+  mkdirSync(codexSessions, { recursive: true });
+  const minute = Math.floor(Date.now() / 60_000) - 60;
+  const timestamp = new Date(minute * 60_000).toISOString();
+  writeFileSync(join(claudeProjects, "ok.jsonl"), JSON.stringify({
+    timestamp, requestId: "r1",
+    message: { id: "m1", model: "sonnet", usage: { input_tokens: 10, output_tokens: 5 } },
+  }));
+  writeFileSync(join(codexSessions, "ok.jsonl"), [
+    { timestamp, type: "turn_context", payload: { model: "gpt-codex" } },
+    { timestamp, type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { input_tokens: 20, output_tokens: 4, total_tokens: 24 } } } },
+  ].map((entry) => JSON.stringify(entry)).join("\n"));
+
+  const runExporter = (env) => spawnSync(process.execPath, [join(__dirname, "../../../scripts/export-local-usage.mjs"), "Device A"], {
+    encoding: "utf8", env: { ...process.env, ...env },
+  });
+
+  // Case 1: Antigravity brain path is unreadable (EACCES when non-root, ENOTDIR fallback for root).
+  const badDirHome = join(root, "agy-bad-dir");
+  mkdirSync(badDirHome, { recursive: true });
+  const badBrain = join(badDirHome, "brain");
+  if (process.getuid?.() !== 0) {
+    mkdirSync(badBrain, { recursive: true });
+    chmodSync(badBrain, 0o000);
+    restore.push(badBrain);
+  } else {
+    writeFileSync(badBrain, "not-a-directory");
+  }
+  const dirFailure = runExporter({ CLAUDE_PROJECTS_DIR: claudeProjects, CODEX_HOME: join(root, "codex"), ANTIGRAVITY_HOME: badDirHome });
+  assert.equal(dirFailure.status, 0);
+  assert.match(dirFailure.stderr, /Skipping antigravity usage:/);
+  assert.deepEqual(JSON.parse(dirFailure.stdout).reports.map((report) => report.tool), ["claude", "codex"]);
+
+  // Case 2: One Antigravity transcript fails to read; omit the partial antigravity report while keeping Claude and Codex.
+  const badFileHome = join(root, "agy-bad-file");
+  const goodLogs = join(badFileHome, "brain", "conv-ok", ".system_generated", "logs");
+  const badLogs = join(badFileHome, "brain", "conv-bad", ".system_generated", "logs");
+  mkdirSync(goodLogs, { recursive: true });
+  mkdirSync(badLogs, { recursive: true });
+  writeFileSync(join(goodLogs, "transcript.jsonl"), JSON.stringify({
+    step_index: 1, created_at: timestamp, model: "gemini-4-neon-high", input_tokens: 10, output_tokens: 2,
+  }));
+  const badTranscript = join(badLogs, "transcript.jsonl");
+  if (process.getuid?.() !== 0) {
+    writeFileSync(badTranscript, "{}");
+    chmodSync(badTranscript, 0o000);
+    restore.push(badTranscript);
+  } else {
+    mkdirSync(badTranscript);
+  }
+  const fileFailure = runExporter({ CLAUDE_PROJECTS_DIR: claudeProjects, CODEX_HOME: join(root, "codex"), ANTIGRAVITY_HOME: badFileHome });
+  assert.equal(fileFailure.status, 0);
+  assert.match(fileFailure.stderr, /Skipping antigravity usage:/);
+  assert.deepEqual(JSON.parse(fileFailure.stdout).reports.map((report) => report.tool), ["claude", "codex"]);
+
+  // Case 3: When no other tool produced events, surface the read error rather than reporting empty directories.
+  const onlyFailed = runExporter({
+    CLAUDE_PROJECTS_DIR: join(root, "missing-claude"),
+    CODEX_HOME: join(root, "missing-codex"),
+    ANTIGRAVITY_HOME: badFileHome,
+  });
+  assert.equal(onlyFailed.status, 1);
+  assert.doesNotMatch(onlyFailed.stderr, /No Claude Code/);
 });
