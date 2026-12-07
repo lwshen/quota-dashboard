@@ -1,7 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createWebLoader } = require("./helpers/load-web.cjs");
-const { fitInterval, readRange, trendBounds, trendUrl } = createWebLoader().load("shared/trend-window");
+const {
+  applyIntervalSelection, assignModelColors, fitInterval, readInterval, readRange, readTrendByModel, readTrendMetric,
+  trendAxisTop, trendBounds, trendUrl,
+} = createWebLoader().load("shared/trend-window");
 
 test("trend links preserve custom bounds and encoded source and model filters", () => {
   const range = { start: 300, end: 470 };
@@ -10,6 +13,56 @@ test("trend links preserve custom bounds and encoded source and model filters", 
   assert.equal(url.searchParams.get("source"), "work & home");
   assert.equal(url.searchParams.get("model"), "model/a");
   assert.equal(readRange(new URLSearchParams("start=1&end=999999")), "today");
+
+  const detailed = new URL(
+    trendUrl("7d", "", "codex", "", { metric: "tps", byModel: false, interval: 60 }),
+    "http://localhost",
+  );
+  assert.equal(readTrendMetric(detailed.searchParams), "tps");
+  assert.equal(readTrendByModel(detailed.searchParams), false);
+  assert.equal(readInterval(detailed.searchParams), 60);
+  assert.equal(readTrendMetric(new URLSearchParams()), "tokens");
+  assert.equal(readTrendByModel(new URLSearchParams()), true);
+  assert.equal(readInterval(new URLSearchParams("interval=999")), 0);
+});
+
+test("switching intervals remembers the base range and restores it on Auto or a fitting grain", () => {
+  const now = new Date(2026, 11, 6, 20, 45);
+  const hourly = applyIntervalSelection("7d", null, 60, null, now);
+  assert.equal(hourly.baseRange, "7d");
+  assert.equal(hourly.interval, 60);
+  assert.equal(typeof hourly.range, "object");
+  assert.ok(trendBounds(hourly.range, 60, now).length <= 61);
+
+  const perMinute = applyIntervalSelection(hourly.range, hourly.baseRange, 1, hourly.minute, now);
+  assert.equal(perMinute.baseRange, "7d");
+  assert.equal(perMinute.interval, 1);
+  assert.equal(trendBounds(perMinute.range, 1, now).length, 61);
+
+  const restoredAuto = applyIntervalSelection(perMinute.range, perMinute.baseRange, 0, perMinute.minute, now);
+  assert.equal(restoredAuto.range, "7d");
+  assert.equal(restoredAuto.interval, 0);
+  assert.equal(restoredAuto.baseRange, null);
+
+  const restoredDaily = applyIntervalSelection(perMinute.range, perMinute.baseRange, 1440, perMinute.minute, now);
+  assert.equal(restoredDaily.range, "7d");
+  assert.equal(restoredDaily.interval, 1440);
+  assert.equal(restoredDaily.baseRange, null);
+});
+
+test("assignModelColors gives distinct colors to co-occurring models and trendAxisTop scales tightly", () => {
+  const models = [
+    "claude-fable-5-2", "claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-4-5",
+    "claude-sonnet-5-5", "codex-auto-review", "gemini-4-neon-high", "gpt-6.1-sol",
+    "gpt-6.2-astra", "gpt-6.2-sol", "model-11", "model-12", "model-13",
+  ];
+  const colors = assignModelColors(models);
+  assert.equal(new Set(colors.values()).size, models.length);
+  assert.equal(trendAxisTop(14_400_000, false), 20_000_000);
+  assert.equal(trendAxisTop(541_000_000, false), 600_000_000);
+  assert.equal(trendAxisTop(1_023_000_000, false), 1_200_000_000);
+  assert.equal(trendAxisTop(0, false), 4);
+  assert.equal(trendAxisTop(0, true), 10);
 });
 
 test("fine resolution keeps the selected minute inside a request of at most sixty buckets", () => {

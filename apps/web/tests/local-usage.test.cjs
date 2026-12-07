@@ -248,7 +248,13 @@ test("daily and model costs reconcile across devices and preserve unknown prices
   }
   assert.equal(summary(null).total.total, 6_600_000);
   assert.equal(summary(null).total.usd, null);
+  assert.equal(summary(null).total.knownUsd, 13.4);
+  assert.equal(summary(null).total.hasPriced, true);
+  assert.equal(summary(null).total.hasUnpriced, true);
   assert.equal(summary(null).days.get("2026-12-01").total.usd, 13.4);
+  assert.equal(summary(null).days.get("2026-12-02").total.usd, null);
+  assert.equal(summary(null).days.get("2026-12-02").total.hasPriced, false);
+  assert.equal(summary(null).days.get("2026-12-02").total.hasUnpriced, true);
   assert.equal(summary("Laptop").total.usd, 6.7);
   assert.equal(summary("Laptop").days.get("2026-12-02").total.usd, 0);
 });

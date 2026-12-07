@@ -7,11 +7,14 @@ import { BrandMark } from "@/components/layout/BrandMark";
 import { LangSwitch } from "@/components/layout/LangSwitch";
 import { UsageTrendPlot } from "@/components/dashboard/UsageTrendPlot";
 import { isLocalUsageTool, LOCAL_USAGE_TOOLS, MINUTE_MS, usageGrain, type LocalUsageRange, type LocalUsageTrend } from "@/shared/local-usage";
-import { fitInterval, INTERVALS, readRange, trendBounds, validWindow, type Interval } from "@/shared/trend-window";
+import {
+  applyIntervalSelection, fitInterval, INTERVALS, readInterval, readRange, readTrendByModel, readTrendMetric, trendBounds, trendUrl, validWindow,
+  type Interval, type TrendMetric,
+} from "@/shared/trend-window";
 import { intlLocale, type MessageKey } from "@/shared/i18n";
 import "./trend.css";
 
-type View = { range: LocalUsageRange; interval: Interval; minute: number | null };
+type View = { range: LocalUsageRange; interval: Interval; minute: number | null; baseRange: LocalUsageRange | null };
 
 function inputDate(minute: number) {
   const date = new Date(minute * MINUTE_MS);
@@ -22,13 +25,18 @@ export default function UsageTrendPage() {
   const params = useSearchParams();
   const { t, lang } = useI18n();
   const locale = intlLocale(lang);
-  const [view, setView] = useState<View>(() => ({ range: readRange(params), interval: 0, minute: null }));
+  const [view, setView] = useState<View>(() => ({
+    range: readRange(params),
+    interval: readInterval(params),
+    minute: null,
+    baseRange: null,
+  }));
   const [parents, setParents] = useState<View[]>([]);
   const [source, setSource] = useState(params.get("source") ?? "");
   const [tool, setTool] = useState(isLocalUsageTool(params.get("tool")) ? params.get("tool")! : "");
   const [model, setModel] = useState(params.get("model") ?? "");
-  const [metric, setMetric] = useState<"tokens" | "tps">("tokens");
-  const [byModel, setByModel] = useState(true);
+  const [metric, setMetric] = useState<TrendMetric>(() => readTrendMetric(params));
+  const [byModel, setByModel] = useState(() => readTrendByModel(params));
   const [dates, setDates] = useState<{ start: string; end: string } | null>(null);
   const [now, setNow] = useState<Date | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -37,10 +45,32 @@ export default function UsageTrendPage() {
   useEffect(() => {
     setNow(new Date());
   }, [attempt, view.range]);
-  const { range, interval } = view;
-  const bounds = useMemo(() => now ? trendBounds(range, interval, now) : [], [range, interval, now]);
+  const { range, interval, baseRange } = view;
+  // Clamp an initial URL pairing (e.g. ?range=7d&interval=1) into the 60-bucket server limit while remembering baseRange.
+  useEffect(() => {
+    if (!now || !interval) return;
+    const raw = trendBounds(range, interval, now);
+    if (raw.length > 61) {
+      setView(prev => applyIntervalSelection(prev.range, prev.baseRange, prev.interval, prev.minute, now));
+    }
+  }, [now, range, interval]);
+  const bounds = useMemo(() => {
+    if (!now) return [];
+    const raw = trendBounds(range, interval, now);
+    if (raw.length <= 61) return raw;
+    const anchor = Math.min(raw.at(-1)! - 1, Math.max(raw[0]!, view.minute ?? Math.floor(now.getTime() / MINUTE_MS)));
+    const fitted = fitInterval(raw, anchor);
+    return fitted ? trendBounds(fitted, interval, now) : raw;
+  }, [range, interval, now, view.minute]);
   const start = bounds[0] ?? 0;
   const end = bounds.at(-1) ?? 0;
+  // Keep the address bar in sync so reloads and shared links reproduce the current view.
+  useEffect(() => {
+    const nextUrl = trendUrl(range, source, tool, model, { metric, byModel, interval });
+    if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, [range, source, tool, model, metric, byModel, interval]);
   const query = bounds.length ? String(new URLSearchParams({ bounds: bounds.join(","), source, tool, model })) : "";
   useEffect(() => {
     if (!query) return;
@@ -65,18 +95,15 @@ export default function UsageTrendPage() {
   function chooseRange(next: LocalUsageRange) {
     setParents([]);
     setDates(null);
-    setView({ range: next, interval: 0, minute: null });
+    setView({ range: next, interval: 0, minute: null, baseRange: null });
   }
   function zoom(next: LocalUsageRange, grain: Interval, anchor: number) {
     setParents([...parents, { ...view, minute: anchor }]);
-    setView({ range: next, interval: grain, minute: anchor });
+    setView({ range: next, interval: grain, minute: anchor, baseRange: null });
   }
   function chooseInterval(grain: Interval) {
     if (!now) return;
-    const anchor = Math.min(end - 1, Math.max(start, view.minute ?? Math.floor(now.getTime() / MINUTE_MS)));
-    const window = fitInterval(trendBounds(range, grain, now), anchor);
-    if (window) zoom(window, grain, anchor);
-    else setView({ ...view, interval: grain });
+    setView(prev => applyIntervalSelection(prev.range, prev.baseRange, grain, prev.minute, now));
   }
   function grainLabel(value: Interval) {
     if (value === 0) return t("trend.auto");
@@ -91,20 +118,23 @@ export default function UsageTrendPage() {
   function formatDate(minute: number) {
     return new Date(minute * MINUTE_MS).toLocaleString(locale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
   }
+  const activePreset = baseRange ?? range;
+  const modelOptions = Array.from(new Set([model, ...(result?.trend.models ?? [])])).filter(Boolean);
   return <>
     <header className="hdr"><div className="hdr-brand"><BrandMark /><span className="hdr-title mono">QUOTA // TELEMETRY</span></div><LangSwitch /></header>
     <main className="trend-page">
       <a href="/" className="trend-back">← {t("trend.back")}</a>
       <div className="trend-heading"><h1>{t("trend.title")}</h1>
         <div className="chip-row">{(["today", "7d", "30d", "mtd"] as const).map(key =>
-          <button key={key} className="chip mono" aria-pressed={!dates && range === key} onClick={() => chooseRange(key)}>{t(key === "today" ? "trend.today" : `lu.range.${key}`)}</button>)}
-          <button className="chip mono" disabled={!now} aria-pressed={!!dates || typeof range === "object"} onClick={() => setDates(dates ? null : { start: inputDate(start), end: inputDate(end) })}>{t("lu.range.custom")}</button>
+          <button key={key} className="chip mono" aria-pressed={!dates && activePreset === key} onClick={() => chooseRange(key)}>{t(key === "today" ? "trend.today" : `lu.range.${key}`)}</button>)}
+          <button className="chip mono" disabled={!now} aria-pressed={!!dates || typeof activePreset === "object"} onClick={() => setDates(dates ? null : { start: inputDate(start), end: inputDate(end) })}>{t("lu.range.custom")}</button>
         </div>
       </div>
       {dates && <form className="trend-dates" onSubmit={e => { e.preventDefault(); if (validWindow(from, to)) chooseRange({ start: from, end: to }); }}>
         <label>{t("lu.start")} <input type="datetime-local" value={dates.start} onChange={e => setDates({ ...dates, start: e.target.value })} /></label>
         <label>{t("lu.end")} <input type="datetime-local" value={dates.end} onChange={e => setDates({ ...dates, end: e.target.value })} /></label>
-        <button className="btn" disabled={!validWindow(from, to)}>{t("lu.apply")}</button>
+        <button type="submit" className="btn" disabled={!validWindow(from, to)}>{t("lu.apply")}</button>
+        <button type="button" className="btn" onClick={() => setDates(null)}>{t("lu.cancel")}</button>
         {!validWindow(from, to) && <span role="status">{t("lu.rangeError")}</span>}
       </form>}
       <section className="trend-panel">
@@ -125,9 +155,14 @@ export default function UsageTrendPage() {
           <option value="">{t("lu.allDevices", { count: result?.trend.sources.length ?? 0 })}</option>
           {Array.from(new Set([source, ...(result?.trend.sources ?? [])])).filter(Boolean).map(s => <option key={s}>{s}</option>)}</select></label>
           <label>{t("lu.tool")}<select value={tool} onChange={e => { setTool(e.target.value); setModel(""); }}><option value="">{t("lu.allTools")}</option>
-          {Object.entries(LOCAL_USAGE_TOOLS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label></div></div>
-        {model && <button className="btn" onClick={() => setModel("")}>{model} × {t("trend.clear")}</button>}
-        {parents.length > 0 && <button className="btn" onClick={() => {setView(parents.at(-1)!); setParents(parents.slice(0, -1));}}>{t("lu.previous")}</button>}
+          {Object.entries(LOCAL_USAGE_TOOLS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+          <label>{t("lu.model")}<select value={model} onChange={e => setModel(e.target.value)}><option value="">{t("lu.allModels")}</option>
+          {modelOptions.map(m => <option key={m} value={m}>{m}</option>)}</select></label></div></div>
+        {baseRange && <div className="trend-fitted-note" role="status">
+          <span>{t("trend.fittedNote")}</span>
+          <button type="button" className="btn" onClick={() => chooseInterval(0)}>{t("trend.restoreRange")}</button>
+        </div>}
+        {parents.length > 0 && <button type="button" className="btn" onClick={() => { setView(parents.at(-1)!); setParents(parents.slice(0, -1)); }}>{t("lu.previous")}</button>}
         {error ? <div className="dlg-state" role="alert">{t(error)} {error === "lu.errorExpired" ? <a href="/login">{t("lu.signIn")}</a> : <button className="btn" onClick={() => setAttempt(attempt + 1)}>{t("lu.retry")}</button>}</div>
           : trend && now ? <UsageTrendPlot key={query} trend={trend} bounds={bounds} now={now.getTime()} metric={metric} byModel={byModel} grain={actual}
               minute={view.minute} select={minute => setView(prev => prev.minute === minute ? prev : { ...prev, minute })}

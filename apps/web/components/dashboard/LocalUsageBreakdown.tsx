@@ -8,15 +8,26 @@ import {
   type LocalUsageColumn, type LocalUsagePoint, type ModelUsage,
 } from "@/shared/local-usage";
 
-type Amount = Omit<ModelUsage, "model">;
+type Amount = Omit<ModelUsage, "model"> & {
+  knownUsd: number;
+  hasPriced: boolean;
+  hasUnpriced: boolean;
+};
 
 function emptyAmount(): Amount {
-  return { ...emptyTokenCounts(), usd: 0, durationMs: 0, timedOutput: 0 };
+  return { ...emptyTokenCounts(), usd: 0, knownUsd: 0, hasPriced: false, hasUnpriced: false, durationMs: 0, timedOutput: 0 };
 }
 
-function addAmount(to: Amount, row: Amount) {
+function addAmount(to: Amount, row: Omit<ModelUsage, "model">) {
   for (const field of TOKEN_FIELDS) to[field] += row[field];
-  to.usd = to.usd === null || row.usd === null ? null : to.usd + row.usd;
+  if (row.usd === null) {
+    to.usd = null;
+    to.hasUnpriced = true;
+  } else {
+    to.knownUsd += row.usd;
+    if (row.total > 0 || row.usd > 0) to.hasPriced = true;
+    if (to.usd !== null) to.usd += row.usd;
+  }
   to.durationMs += row.durationMs;
   to.timedOutput += row.timedOutput;
 }
@@ -59,8 +70,13 @@ export function LocalUsageBreakdown({ points, columns }: { points: LocalUsagePoi
   const counts = new Intl.NumberFormat(locale);
   function cells(row: Amount | null) {
     const tps = row ? tokensPerSecond(row.timedOutput, row.durationMs) : null;
+    const partialUsd = !!row && row.hasUnpriced && row.hasPriced;
+    const usdText = !row ? "—"
+      : !row.hasUnpriced ? money.format(row.usd ?? 0)
+        : row.hasPriced ? `≥ ${money.format(row.knownUsd)}`
+          : t("lu.unpriced");
     return <>
-      <td>{!row ? "—" : row.usd === null ? t("lu.unpriced") : money.format(row.usd)}</td>
+      <td className={partialUsd ? "lu-usd-partial" : undefined} title={partialUsd ? t("lu.partialUsdNote") : undefined}>{usdText}</td>
       <td>{tps === null ? "—" : formatRate(tps, locale)}</td>
       {TOKEN_FIELDS.map(field => <td key={field}>{row ? counts.format(row[field]) : "—"}</td>)}
     </>;
