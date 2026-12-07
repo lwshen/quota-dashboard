@@ -4,18 +4,21 @@ import { Fragment, useMemo, useState } from "react";
 import { useI18n } from "@/client/i18n";
 import { intlLocale } from "@/shared/i18n";
 import {
-  emptyTokenCounts, MINUTE_MS, TOKEN_FIELDS, type LocalUsageColumn, type LocalUsagePoint, type ModelUsage,
+  emptyTokenCounts, formatRate, MINUTE_MS, TOKEN_FIELDS, tokensPerSecond,
+  type LocalUsageColumn, type LocalUsagePoint, type ModelUsage,
 } from "@/shared/local-usage";
 
 type Amount = Omit<ModelUsage, "model">;
 
 function emptyAmount(): Amount {
-  return { ...emptyTokenCounts(), usd: 0 };
+  return { ...emptyTokenCounts(), usd: 0, durationMs: 0, timedOutput: 0 };
 }
 
 function addAmount(to: Amount, row: Amount) {
   for (const field of TOKEN_FIELDS) to[field] += row[field];
   to.usd = to.usd === null || row.usd === null ? null : to.usd + row.usd;
+  to.durationMs += row.durationMs;
+  to.timedOutput += row.timedOutput;
 }
 
 function addModel(models: Map<string, Amount>, row: ModelUsage) {
@@ -55,8 +58,10 @@ export function LocalUsageBreakdown({ points, columns }: { points: LocalUsagePoi
   const money = new Intl.NumberFormat(locale, { style: "currency", currency: "USD" });
   const counts = new Intl.NumberFormat(locale);
   function cells(row: Amount | null) {
+    const tps = row ? tokensPerSecond(row.timedOutput, row.durationMs) : null;
     return <>
       <td>{!row ? "—" : row.usd === null ? t("lu.unpriced") : money.format(row.usd)}</td>
+      <td>{tps === null ? "—" : formatRate(tps, locale)}</td>
       {TOKEN_FIELDS.map(field => <td key={field}>{row ? counts.format(row[field]) : "—"}</td>)}
     </>;
   }
@@ -76,7 +81,7 @@ export function LocalUsageBreakdown({ points, columns }: { points: LocalUsagePoi
       </header>
       <div className="lu-table-scroll" tabIndex={0} role="region" aria-labelledby="lu-breakdown-title">
         <table className="mono">
-          <thead><tr><th scope="col">{t(daily ? "lu.dateModel" : "lu.model")}</th><th scope="col">{t("lu.estimatedUsd")}</th>
+          <thead><tr><th scope="col">{t(daily ? "lu.dateModel" : "lu.model")}</th><th scope="col">{t("lu.estimatedUsd")}</th><th scope="col">{t("lu.tps")}</th>
             {TOKEN_FIELDS.map(field => <th key={field} scope="col">{t(`lu.metric.${field}`)}</th>)}</tr></thead>
           <tbody>{daily ? Array.from(days).reverse().map(([date, day]) => (
             <Fragment key={date}>

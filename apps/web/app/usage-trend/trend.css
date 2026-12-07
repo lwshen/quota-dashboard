@@ -11,6 +11,7 @@
 }
 .trend-heading,
 .trend-controls,
+.trend-modes,
 .trend-detail,
 .trend-dates,
 .trend-filters {
@@ -19,6 +20,9 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 16px;
+}
+.trend-modes {
+  gap: 10px;
 }
 .trend-heading {
   margin: 16px 0 24px;
@@ -125,6 +129,10 @@
   width: 16px;
   height: 3px;
   flex: none;
+}
+.trend-legend-rate {
+  font-size: 11px;
+  color: var(--dim);
 }
 .trend-detail {
   justify-content: flex-start;

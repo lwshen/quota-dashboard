@@ -39,6 +39,11 @@ export function parseLocalUsageReport(value: unknown, now: number): LocalUsageRe
       const bucket = asObject(itemValue);
       if (!bucket || !isCount(bucket.minute) || bucket.minute < item.from || bucket.minute > latestMinute
         || !isLabel(bucket.model) || TOKEN_FIELDS.some((field) => !isCount(bucket[field]))) return null;
+      if (bucket.durationMs !== undefined || bucket.timedOutput !== undefined) {
+        if (!isCount(bucket.durationMs) || !isCount(bucket.timedOutput)
+          || bucket.durationMs > 1e12 || bucket.timedOutput > (bucket.output as number)
+          || (bucket.durationMs === 0) !== (bucket.timedOutput === 0)) return null;
+      }
       const key = `${bucket.minute}:${bucket.model}`;
       if (keys.has(key)) return null;
       keys.add(key);
@@ -58,8 +63,8 @@ export function saveLocalUsageReport(report: LocalUsageReport, now: number): num
   `);
   const remove = database.prepare("DELETE FROM local_usage_buckets WHERE source = ? AND tool = ?");
   const insert = database.prepare(`
-    INSERT INTO local_usage_buckets (source, tool, minute, model, input, output, cache_write, cache_read, total)
-    VALUES (@source, @tool, @minute, @model, @input, @output, @cacheWrite, @cacheRead, @total)
+    INSERT INTO local_usage_buckets (source, tool, minute, model, input, output, cache_write, cache_read, total, duration_ms, timed_output)
+    VALUES (@source, @tool, @minute, @model, @input, @output, @cacheWrite, @cacheRead, @total, @durationMs, @timedOutput)
   `);
 
   return database.transaction(() => {
@@ -67,7 +72,15 @@ export function saveLocalUsageReport(report: LocalUsageReport, now: number): num
     for (const { tool, from, buckets } of report.reports) {
       if (!upsert.run(report.source, tool, from, report.capturedAt, now).changes) continue;
       remove.run(report.source, tool);
-      for (const bucket of buckets) insert.run({ ...bucket, source: report.source, tool });
+      for (const bucket of buckets) {
+        insert.run({
+          ...bucket,
+          durationMs: bucket.durationMs ?? 0,
+          timedOutput: bucket.timedOutput ?? 0,
+          source: report.source,
+          tool,
+        });
+      }
       updated++;
     }
     return updated;
@@ -114,29 +127,37 @@ function queryLocalUsageTrend(database: ReturnType<typeof db>, bounds: number[],
 
   const rows = database.prepare(`
     SELECT minute, model, SUM(input) AS input, SUM(output) AS output,
-      SUM(cache_write) AS cacheWrite, SUM(cache_read) AS cacheRead, SUM(total) AS total
+      SUM(cache_write) AS cacheWrite, SUM(cache_read) AS cacheRead, SUM(total) AS total,
+      SUM(duration_ms) AS durationMs, SUM(timed_output) AS timedOutput
     FROM local_usage_buckets
     WHERE minute >= @start AND minute < @end
       AND (@source IS NULL OR source = @source) AND (@tool IS NULL OR tool = @tool)
       AND (@model IS NULL OR model = @model)
     GROUP BY minute, model ORDER BY minute
-  `).iterate({ ...filters, start: bounds[0], end: bounds.at(-1) }) as Iterable<{ minute: number; model: string } & TokenCounts>;
+  `).iterate({ ...filters, start: bounds[0], end: bounds.at(-1) }) as Iterable<
+    { minute: number; model: string; durationMs: number; timedOutput: number } & TokenCounts
+  >;
   const points: LocalUsagePoint[] = bounds.slice(1).map((end, index) => {
     const minute = bounds[index]!;
     const partial = selected.some((report) => report.start > minute || report.capturedAt < end * MINUTE_MS);
-    return { minute, models: [], tokens: selected.length > 0 && !partial ? emptyTokenCounts() : null, partial };
+    return { minute, models: [], tokens: selected.length > 0 && !partial ? emptyTokenCounts() : null, durationMs: 0, timedOutput: 0, partial };
   });
-  const byModel = points.map(() => new Map<string, TokenCounts>());
+  const byModel = points.map(() => new Map<string, TokenCounts & { durationMs: number; timedOutput: number }>());
   let index = 0;
   for (const row of rows) {
     while (row.minute >= bounds[index + 1]!) index++;
-    const tokens = points[index]!.tokens ??= emptyTokenCounts();
+    const point = points[index]!;
+    const tokens = point.tokens ??= emptyTokenCounts();
     const models = byModel[index]!;
-    const counts = models.get(row.model) ?? emptyTokenCounts();
+    const counts = models.get(row.model) ?? { ...emptyTokenCounts(), durationMs: 0, timedOutput: 0 };
     for (const field of TOKEN_FIELDS) {
       tokens[field] += row[field];
       counts[field] += row[field];
     }
+    point.durationMs += row.durationMs;
+    point.timedOutput += row.timedOutput;
+    counts.durationMs += row.durationMs;
+    counts.timedOutput += row.timedOutput;
     models.set(row.model, counts);
   }
   for (const [index, models] of byModel.entries()) {

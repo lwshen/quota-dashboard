@@ -67,10 +67,22 @@ export function db(): Database.Database {
       cache_write  INTEGER NOT NULL,
       cache_read   INTEGER NOT NULL,
       total        INTEGER NOT NULL,
+      duration_ms  INTEGER NOT NULL DEFAULT 0,
+      timed_output INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (source, tool, minute, model)
     );
     CREATE INDEX IF NOT EXISTS idx_local_usage_minute ON local_usage_buckets(minute);
   `);
+  // Add per-bucket timing columns to existing databases created before tok/s tracking.
+  const bucketColumns = new Set(
+    (d.prepare("PRAGMA table_info(local_usage_buckets)").all() as { name: string }[]).map((column) => column.name),
+  );
+  if (!bucketColumns.has("duration_ms")) {
+    d.exec("ALTER TABLE local_usage_buckets ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!bucketColumns.has("timed_output")) {
+    d.exec("ALTER TABLE local_usage_buckets ADD COLUMN timed_output INTEGER NOT NULL DEFAULT 0");
+  }
   // Retain legacy storage keys and encrypted bytes; codex2 becomes an ordinary Codex account.
   d.transaction(() => {
     d.exec(`INSERT OR IGNORE INTO accounts (id, provider, alias, group_name, enabled, created_at)

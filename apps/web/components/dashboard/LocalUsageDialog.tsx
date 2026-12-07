@@ -8,14 +8,14 @@ import { LocalUsageBreakdown } from "./LocalUsageBreakdown";
 import { LangSwitch } from "@/components/layout/LangSwitch";
 import { intlLocale, type MessageKey } from "@/shared/i18n";
 import {
-  buildLocalUsageBounds, buildLocalUsageChart, compactTokens, LOCAL_USAGE_IMPORT_LIMIT, LOCAL_USAGE_TOOLS, MAX_RANGE_MINUTES, MINUTE_MS, usageGrain,
+  buildLocalUsageBounds, buildLocalUsageChart, compactTokens, formatRate, LOCAL_USAGE_IMPORT_LIMIT, LOCAL_USAGE_TOOLS, MAX_RANGE_MINUTES, MINUTE_MS, usageGrain,
   type LocalUsageColumn, type LocalUsageMetric, type LocalUsageRange, type LocalUsagePreset, type LocalUsageTool, type LocalUsageTrend,
 } from "@/shared/local-usage";
 
 const RANGES: LocalUsagePreset[] = ["today", "7d", "30d", "mtd"];
 const METRICS: { id: LocalUsageMetric; label: string }[] = [
   { id: "total", label: "TOTAL" }, { id: "input", label: "INPUT" }, { id: "output", label: "OUTPUT" },
-  { id: "cacheWrite", label: "CACHE_W" }, { id: "cacheRead", label: "CACHE_R" },
+  { id: "cacheWrite", label: "CACHE_W" }, { id: "cacheRead", label: "CACHE_R" }, { id: "tps", label: "TOK/S" },
 ];
 const REFRESH_MS = 30_000;
 
@@ -194,8 +194,10 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
     setRange({ start: column.minute, end: column.end });
   }
 
+  const isTps = metric === "tps";
   const metricName = t(`lu.metric.${metric}`);
   const formatNumber = (value: number) => value.toLocaleString(locale);
+  const formatTps = (value: number) => `${formatRate(value, locale)} tok/s`;
 
   const when = (column: LocalUsageColumn, withDate: boolean) => {
     const start = new Date(column.minute * MINUTE_MS);
@@ -210,7 +212,9 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
   };
   const barLabel = (column: LocalUsageColumn) => column.state === "gap"
     ? t("lu.barGap", { when: when(column, true) })
-    : `${when(column, true)} · ${formatNumber(column.value ?? 0)} token${column.partial ? t("lu.barPartial") : ""}`;
+    : isTps
+      ? `${when(column, true)} · ${column.state === "value" ? formatTps(column.value!) : "—"}${column.partial ? t("lu.barPartial") : ""}`
+      : `${when(column, true)} · ${formatNumber(column.value ?? 0)} token${column.partial ? t("lu.barPartial") : ""}`;
 
   function focusColumn(index: number) {
     setCursor(index);
@@ -328,10 +332,17 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
     body = (
       <>
         <dl className="history-stats lu-stats">
-          <div><dt className="mono">{t("lu.kTotal")}</dt><dd className="mono" title={`${formatNumber(chart.total)} token`}>{compactTokens(chart.total)}</dd></div>
           <div>
-            <dt className="mono">{t(unit === "minute" ? "lu.kPeakMinute" : hourly ? "lu.kPeakHour" : "lu.kPeakDay")}</dt>
-            <dd className="mono tone-warn" title={peak ? `${formatNumber(peak.value ?? 0)} token` : undefined}>{peak ? compactTokens(peak.value ?? 0) : "—"}</dd>
+            <dt className="mono">{t(isTps ? "lu.kAvgTps" : "lu.kTotal")}</dt>
+            <dd className="mono" title={isTps ? (chart.averageTps !== null ? formatTps(chart.averageTps) : undefined) : `${formatNumber(chart.total)} token`}>
+              {isTps ? (chart.averageTps !== null ? formatTps(chart.averageTps) : "—") : compactTokens(chart.total)}
+            </dd>
+          </div>
+          <div>
+            <dt className="mono">{t(isTps ? "lu.kPeakTps" : unit === "minute" ? "lu.kPeakMinute" : hourly ? "lu.kPeakHour" : "lu.kPeakDay")}</dt>
+            <dd className="mono tone-warn" title={peak ? (isTps ? formatTps(peak.value ?? 0) : `${formatNumber(peak.value ?? 0)} token`) : undefined}>
+              {peak ? (isTps ? formatTps(peak.value ?? 0) : compactTokens(peak.value ?? 0)) : "—"}
+            </dd>
           </div>
           <div><dt className="mono">{t("lu.kPeakAt")}</dt><dd className="mono tone-warn">{peak ? hourly ? when(peak, false).slice(0, 5) : tick(peak) : "—"}</dd></div>
           <div>
@@ -344,7 +355,11 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
           {current ? (
             <div className="history-cursor lu-cursor mono" aria-live="polite">
               <span>CURSOR :: <b>{when(current, true)}</b> · <strong data-tone={current.state === "gap" ? "dim" : cursorIndex === chart.peakIndex ? "warn" : "info"}>
-                {current.state === "gap" ? t("lu.notCollected") : `${formatNumber(current.value ?? 0)} token`}
+                {current.state === "gap"
+                  ? t("lu.notCollected")
+                  : isTps
+                    ? (current.state === "value" ? formatTps(current.value!) : "—")
+                    : `${formatNumber(current.value ?? 0)} token`}
               </strong></span>
               {note ? <span className={`tone-${note.tone}`}>{note.text}</span> : null}
             </div>

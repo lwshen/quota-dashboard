@@ -365,3 +365,149 @@ test("the local exporter skips a tool that fails to read without blocking other 
   assert.equal(onlyFailed.status, 1);
   assert.doesNotMatch(onlyFailed.stderr, /No Claude Code/);
 });
+
+test("the local exporter records response durations for Claude, Codex and Antigravity without counting tool or idle time", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "quota-local-usage-tps-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const claudeProjects = join(root, "projects");
+  const codexSessions = join(root, "codex", "sessions");
+  const agyLogs = join(root, "antigravity", "brain", "conv-tps", ".system_generated", "logs");
+  mkdirSync(claudeProjects, { recursive: true });
+  mkdirSync(codexSessions, { recursive: true });
+  mkdirSync(agyLogs, { recursive: true });
+
+  const baseMs = (Math.floor(Date.now() / 60_000) - 30) * 60_000;
+  const at = (sec) => new Date(baseMs + sec * 1000).toISOString();
+  const baseMinute = Math.floor(baseMs / 60_000);
+
+  // Claude: user trigger -> thinking (+1s) -> tool_use (+2s), plus a mid-stream copy with only +1s.
+  const claudeUser = { type: "user", uuid: "u1", timestamp: at(0), message: { role: "user", content: "hi" } };
+  const claudeThink = {
+    type: "assistant", uuid: "a1", parentUuid: "u1", timestamp: at(1), requestId: "req-1",
+    message: { id: "msg-1", model: "claude-opus-5-5", usage: { input_tokens: 100, output_tokens: 200 } },
+  };
+  const claudeTool = {
+    type: "assistant", uuid: "a2", parentUuid: "a1", timestamp: at(2), requestId: "req-1",
+    message: { id: "msg-1", model: "claude-opus-5-5", usage: { input_tokens: 100, output_tokens: 200 } },
+  };
+  writeFileSync(join(claudeProjects, "copy.jsonl"), [claudeUser, claudeThink].map((x) => JSON.stringify(x)).join("\n"));
+  writeFileSync(join(claudeProjects, "full.jsonl"), [claudeUser, claudeThink, claudeTool].map((x) => JSON.stringify(x)).join("\n"));
+
+  // Codex: generation finishes at +4s, tool runs 6s until token_count at +10s; then 30m idle after task_complete.
+  const codexEntries = [
+    { timestamp: at(0), type: "turn_context", payload: { model: "gpt-6.2-astra" } },
+    { timestamp: at(0), type: "response_item", payload: { role: "user" } },
+    { timestamp: at(4), type: "response_item", payload: { type: "custom_tool_call" } },
+    { timestamp: at(4), type: "token_usage_record" },
+    { timestamp: at(10), type: "response_item", payload: { type: "custom_tool_call_output" } },
+    { timestamp: at(10), type: "event_msg", payload: { type: "token_count", info: {
+      total_token_usage: { input_tokens: 500, output_tokens: 160, total_tokens: 660 },
+      last_token_usage: { input_tokens: 500, output_tokens: 160, total_tokens: 660 },
+    } } },
+    { timestamp: at(11), type: "event_msg", payload: { type: "task_complete" } },
+    // Second turn starts 2 minutes later; idle gap must not be included.
+    { timestamp: at(120), type: "event_msg", payload: { type: "task_started" } },
+    { timestamp: at(120), type: "response_item", payload: { role: "user" } },
+    { timestamp: at(122), type: "response_item", payload: { role: "assistant" } },
+    { timestamp: at(122), type: "event_msg", payload: { type: "token_count", info: {
+      total_token_usage: { input_tokens: 700, output_tokens: 260, total_tokens: 960 },
+      last_token_usage: { input_tokens: 200, output_tokens: 100, total_tokens: 300 },
+    } } },
+  ];
+  writeFileSync(join(codexSessions, "rollout.jsonl"), codexEntries.map((x) => JSON.stringify(x)).join("\n"));
+
+  // Antigravity: tool-calling PLANNER_RESPONSE -> GENERIC (+3s) is timed; final reply -> USER_INPUT (+120s) is untimed.
+  const agyEntries = [
+    { step_index: 0, type: "USER_INPUT", created_at: at(0) },
+    { step_index: 1, type: "PLANNER_RESPONSE", created_at: at(0), model: "gemini-4-neon-high", input_tokens: 100, output_tokens: 300, tool_calls: [{ name: "read" }] },
+    { step_index: 2, type: "GENERIC", created_at: at(3) },
+    { step_index: 3, type: "PLANNER_RESPONSE", created_at: at(5), model: "gemini-4-neon-high", input_tokens: 100, output_tokens: 500 },
+    { step_index: 4, type: "USER_INPUT", created_at: at(125) },
+  ];
+  writeFileSync(join(agyLogs, "transcript.jsonl"), agyEntries.map((x) => JSON.stringify(x)).join("\n"));
+
+  const output = execFileSync(process.execPath, [join(__dirname, "../../../scripts/export-local-usage.mjs"), "Device T"], {
+    encoding: "utf8",
+    env: { ...process.env, CLAUDE_PROJECTS_DIR: claudeProjects, CODEX_HOME: join(root, "codex"), ANTIGRAVITY_HOME: join(root, "antigravity") },
+  });
+  const byTool = Object.fromEntries(JSON.parse(output).reports.map((report) => [report.tool, report.buckets]));
+  assert.deepEqual(byTool.claude, [
+    { minute: baseMinute, model: "claude-opus-5-5", input: 100, output: 200, cacheWrite: 0, cacheRead: 0, total: 300, durationMs: 2000, timedOutput: 200 },
+  ]);
+  assert.deepEqual(byTool.codex, [
+    { minute: baseMinute, model: "gpt-6.2-astra", input: 500, output: 160, cacheWrite: 0, cacheRead: 0, total: 660, durationMs: 4000, timedOutput: 160 },
+    { minute: baseMinute + 2, model: "gpt-6.2-astra", input: 200, output: 100, cacheWrite: 0, cacheRead: 0, total: 300, durationMs: 2000, timedOutput: 100 },
+  ]);
+  assert.deepEqual(byTool.antigravity, [
+    { minute: baseMinute, model: "gemini-4-neon-high", input: 200, output: 800, cacheWrite: 0, cacheRead: 0, total: 1000, durationMs: 3000, timedOutput: 300 },
+  ]);
+});
+
+test("storage validates timing fields, migrates legacy buckets, and renders weighted per-model tok/s", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "quota-local-usage-db-"));
+  const dbPath = join(dir, "legacy.sqlite");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  // Create a pre-tok/s SQLite database lacking duration_ms and timed_output columns.
+  const Database = webRequire("better-sqlite3");
+  const legacy = new Database(dbPath);
+  const start = new Date(2026, 11, 1, 10, 0).getTime() / 60_000;
+  const hour2 = start + 60;
+  const end = start + 120;
+  legacy.exec(`
+    CREATE TABLE local_usage_reports (source TEXT NOT NULL, tool TEXT NOT NULL, from_minute INTEGER NOT NULL, captured_at INTEGER NOT NULL, imported_at INTEGER NOT NULL, PRIMARY KEY (source, tool));
+    CREATE TABLE local_usage_buckets (source TEXT NOT NULL, tool TEXT NOT NULL, minute INTEGER NOT NULL, model TEXT NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL, cache_write INTEGER NOT NULL, cache_read INTEGER NOT NULL, total INTEGER NOT NULL, PRIMARY KEY (source, tool, minute, model));
+  `);
+  legacy.prepare("INSERT INTO local_usage_reports VALUES (?, ?, ?, ?, ?)").run("Legacy", "claude", start, end * 60_000, end * 60_000);
+  legacy.prepare("INSERT INTO local_usage_buckets VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run("Legacy", "claude", start, "claude-opus-5-5", 10, 50, 0, 0, 60);
+  legacy.close();
+
+  const loader = createWebLoader((name) => name === "@/runtime/env" ? { ENV: { dbPath } } : undefined);
+  t.after(() => loader.load("server/storage/db").db().close());
+  const { parseLocalUsageReport, readLocalUsageTrend, saveLocalUsageReport } = loader.load("server/storage/local-usage");
+  const { buildLocalUsageChart, tokensPerSecond } = loader.load("shared/local-usage");
+  const { LocalUsageBreakdown, summarizeUsage } = loader.load("components/dashboard/LocalUsageBreakdown.tsx");
+  const React = webRequire("react");
+  const { renderToStaticMarkup } = webRequire("react-dom/server");
+
+  const validBucket = (overrides) => ({
+    minute: start, model: "claude-opus-5-5", input: 100, output: 200, cacheWrite: 0, cacheRead: 0, total: 300, ...overrides,
+  });
+  const wrap = (buckets) => ({ version: 1, source: "Modern", capturedAt: end * 60_000, reports: [{ tool: "claude", from: start, buckets }] });
+  assert.equal(parseLocalUsageReport(wrap([validBucket({ durationMs: 1000, timedOutput: 250 })]), end * 60_000), null);
+  assert.equal(parseLocalUsageReport(wrap([validBucket({ durationMs: 1000, timedOutput: 0 })]), end * 60_000), null);
+  assert.equal(parseLocalUsageReport(wrap([validBucket({ durationMs: 0, timedOutput: 10 })]), end * 60_000), null);
+  assert.equal(parseLocalUsageReport(wrap([validBucket({ durationMs: -1, timedOutput: 10 })]), end * 60_000), null);
+
+  const report = wrap([
+    validBucket({ minute: start, model: "claude-opus-5-5", output: 100, total: 200, durationMs: 1000, timedOutput: 100 }),
+    validBucket({ minute: hour2, model: "claude-opus-5-5", output: 300, total: 400, durationMs: 3000, timedOutput: 300 }),
+    validBucket({ minute: hour2, model: "gpt-6.2-astra", output: 700, total: 800, durationMs: 4000, timedOutput: 200 }),
+  ]);
+  assert.ok(parseLocalUsageReport(report, end * 60_000));
+  assert.equal(saveLocalUsageReport(report, end * 60_000), 1);
+
+  const bounds = [start, hour2, end];
+  const trend = readLocalUsageTrend(bounds, { source: null, tool: null, model: null });
+  const chart = buildLocalUsageChart(trend.points, bounds, "tps", end * 60_000);
+  // Hour 1: 100 timed output / 1s = 100 tok/s (legacy 50 output is untimed and excluded).
+  // Hour 2: (300 + 200) / (3s + 4s) = 500 / 7 tok/s.
+  // Overall weighted average: 600 / 8s = 75 tok/s.
+  assert.equal(chart.columns[0].value, 100);
+  assert.ok(Math.abs(chart.columns[1].value - 500 / 7) < 1e-9);
+  assert.equal(chart.averageTps, 75);
+  assert.equal(chart.peakIndex, 0);
+
+  const summary = summarizeUsage(trend.points, chart.columns);
+  const opus = summary.models.get("claude-opus-5-5");
+  const astra = summary.models.get("gpt-6.2-astra");
+  assert.equal(tokensPerSecond(opus.timedOutput, opus.durationMs), 100);
+  assert.equal(tokensPerSecond(astra.timedOutput, astra.durationMs), 50);
+  assert.equal(tokensPerSecond(summary.total.timedOutput, summary.total.durationMs), 75);
+
+  const html = renderToStaticMarkup(React.createElement(LocalUsageBreakdown, { points: trend.points, columns: chart.columns }));
+  assert.match(html, /输出速度 \(tok\/s\)/);
+  assert.match(html, />100</);
+  assert.match(html, />50\.0</);
+  assert.match(html, />75\.0</);
+});
