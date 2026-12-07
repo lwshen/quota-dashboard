@@ -14,6 +14,8 @@ export type TokenCounts = Record<typeof TOKEN_FIELDS[number], number>;
 export interface LocalUsageBucket extends TokenCounts {
   minute: number;
   model: string;
+  durationMs?: number;
+  timedOutput?: number;
 }
 
 export interface LocalUsageReport {
@@ -26,12 +28,16 @@ export interface LocalUsageReport {
 export interface ModelUsage extends TokenCounts {
   model: string;
   usd: number | null;
+  durationMs: number;
+  timedOutput: number;
 }
 
 export interface LocalUsagePoint {
   models: ModelUsage[];
   minute: number;
   tokens: TokenCounts | null;
+  durationMs: number;
+  timedOutput: number;
   partial: boolean;
 }
 
@@ -45,6 +51,16 @@ export interface LocalUsageTrend {
 
 export function emptyTokenCounts(): TokenCounts {
   return { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, total: 0 };
+}
+
+/** Weighted output throughput (tokens/second) over timed responses only; null when no duration was recorded. */
+export function tokensPerSecond(timedOutput: number, durationMs: number): number | null {
+  return durationMs > 0 && timedOutput > 0 ? (timedOutput * 1000) / durationMs : null;
+}
+
+export function formatRate(tps: number, locale: string): string {
+  const digits = tps >= 100 ? 0 : 1;
+  return tps.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
 export function isLocalUsageTool(value: unknown): value is LocalUsageTool {
@@ -94,7 +110,7 @@ export function buildLocalUsageBounds(range: LocalUsageRange, now: Date): number
   return bounds;
 }
 
-export type LocalUsageMetric = keyof TokenCounts;
+export type LocalUsageMetric = keyof TokenCounts | "tps";
 
 /**
  * value: collected and above zero · zero: collected, no usage · gap: no upload covered
@@ -116,6 +132,8 @@ export interface LocalUsageColumn {
 export interface LocalUsageChart {
   columns: LocalUsageColumn[];
   total: number;
+  /** Weighted output tokens/second across all timed buckets in the range, or null when untimed. */
+  averageTps: number | null;
   /** Index of the largest non-zero bucket, or -1. */
   peakIndex: number;
   /** Rounded axis maximum, so the quarter grid lines read as round numbers. */
@@ -140,6 +158,8 @@ export function buildLocalUsageChart(
   points: LocalUsagePoint[], bounds: number[], metric: LocalUsageMetric, nowMs: number, lastImportedAt: number | null = null,
 ): LocalUsageChart {
   let total = 0;
+  let timedOutputSum = 0;
+  let durationMsSum = 0;
   let peakIndex = -1;
   let max = 0;
   let hasData = false;
@@ -149,10 +169,20 @@ export function buildLocalUsageChart(
     const current = !future && end * MINUTE_MS > nowMs;
     // An idle current hour has no rows yet; once an upload landed inside it, it is "0 so far", not missing.
     const uploadedInside = current && lastImportedAt !== null && lastImportedAt >= point.minute * MINUTE_MS;
-    const value = future ? null : point.tokens?.[metric] ?? (uploadedInside ? 0 : null);
+    const pointDuration = point.durationMs ?? 0;
+    const pointTimed = point.timedOutput ?? 0;
+    if (!future && pointDuration > 0 && pointTimed > 0) {
+      timedOutputSum += pointTimed;
+      durationMsSum += pointDuration;
+    }
+    const collected = !future && (point.tokens !== null || uploadedInside);
+    const value = future ? null
+      : metric === "tps"
+        ? (collected ? (tokensPerSecond(pointTimed, pointDuration) ?? 0) : null)
+        : point.tokens?.[metric] ?? (uploadedInside ? 0 : null);
     if (value !== null) {
       hasData = true;
-      total += value;
+      if (metric !== "tps") total += value;
       if (value > max) {
         max = value;
         peakIndex = index;
@@ -161,7 +191,9 @@ export function buildLocalUsageChart(
     const state: LocalUsageColumnState = future ? "future" : value === null ? "gap" : value === 0 ? "zero" : "value";
     return { minute: point.minute, end, value, state, partial: value !== null && (point.partial || current), current };
   });
-  return { columns, total, peakIndex, axisTop: niceAxisTop(max), hasData };
+  const averageTps = tokensPerSecond(timedOutputSum, durationMsSum);
+  if (metric === "tps") total = averageTps ?? 0;
+  return { columns, total, averageTps, peakIndex, axisTop: niceAxisTop(max), hasData };
 }
 
 /** K / M / B with at most one decimal; the same in both languages, matching the mono axis. */

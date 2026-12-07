@@ -27,6 +27,7 @@ export default function UsageTrendPage() {
   const [source, setSource] = useState(params.get("source") ?? "");
   const [tool, setTool] = useState(isLocalUsageTool(params.get("tool")) ? params.get("tool")! : "");
   const [model, setModel] = useState(params.get("model") ?? "");
+  const [metric, setMetric] = useState<"tokens" | "tps">("tokens");
   const [byModel, setByModel] = useState(true);
   const [dates, setDates] = useState<{ start: string; end: string } | null>(null);
   const [now, setNow] = useState<Date | null>(null);
@@ -107,9 +108,14 @@ export default function UsageTrendPage() {
         {!validWindow(from, to) && <span role="status">{t("lu.rangeError")}</span>}
       </form>}
       <section className="trend-panel">
-        <div className="trend-heading"><div><h2>{t("trend.tokens")}</h2>
+        <div className="trend-heading"><div><h2>{t(metric === "tps" ? "trend.tps" : "trend.tokens")}</h2>
           {now && <p className="mono">{formatDate(start)} – {formatDate(end)} · {t("trend.local")} · {grainLabel(actual)}</p>}</div>
-          <div className="chip-row">{[false, true].map(mode => <button className="chip mono" key={String(mode)} aria-pressed={mode === byModel} onClick={() => setByModel(mode)}>{t(mode ? "lu.byModel" : "lu.sum")}</button>)}</div>
+          <div className="trend-modes">
+            <div className="chip-row" role="group" aria-label={t("trend.metric")}>
+              {(["tokens", "tps"] as const).map(item => <button className="chip mono" key={item} aria-pressed={item === metric} onClick={() => setMetric(item)}>{t(item === "tps" ? "trend.tps" : "trend.tokens")}</button>)}
+            </div>
+            <div className="chip-row">{[false, true].map(mode => <button className="chip mono" key={String(mode)} aria-pressed={mode === byModel} onClick={() => setByModel(mode)}>{t(mode ? "lu.byModel" : "lu.sum")}</button>)}</div>
+          </div>
         </div>
         <div className="trend-controls"><div><div className="trend-label">{t("trend.interval")}</div>
           <div className="chip-row trend-grains">{INTERVALS.map(value => <button className="chip mono" key={value} aria-pressed={interval === value} onClick={() => chooseInterval(value)}>{grainLabel(value)}</button>)}</div>
@@ -123,7 +129,7 @@ export default function UsageTrendPage() {
         {model && <button className="btn" onClick={() => setModel("")}>{model} × {t("trend.clear")}</button>}
         {parents.length > 0 && <button className="btn" onClick={() => {setView(parents.at(-1)!); setParents(parents.slice(0, -1));}}>{t("lu.previous")}</button>}
         {error ? <div className="dlg-state" role="alert">{t(error)} {error === "lu.errorExpired" ? <a href="/login">{t("lu.signIn")}</a> : <button className="btn" onClick={() => setAttempt(attempt + 1)}>{t("lu.retry")}</button>}</div>
-          : trend && now ? <UsageTrendPlot key={query} trend={trend} bounds={bounds} now={now.getTime()} byModel={byModel} grain={actual}
+          : trend && now ? <UsageTrendPlot key={query} trend={trend} bounds={bounds} now={now.getTime()} metric={metric} byModel={byModel} grain={actual}
               minute={view.minute} select={minute => setView(prev => prev.minute === minute ? prev : { ...prev, minute })}
               drill={(start, end) => zoom({ start, end }, end - start > 60 ? 60 : 1, start)} />
           : <div className="dlg-state" role="status">{t("lu.loading")}</div>}
