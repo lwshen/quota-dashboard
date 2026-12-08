@@ -177,7 +177,11 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
     setEditingDates(false);
     setParents([]);
   }
-  function openDates() {
+  function toggleDates() {
+    if (editingDates) {
+      setEditingDates(false);
+      return;
+    }
     const bounds = buildLocalUsageBounds(range, new Date());
     setDraftStart(localDateTime(bounds[0]!));
     setDraftEnd(localDateTime(bounds.at(-1)!));
@@ -439,7 +443,7 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
               {importing ? t("lu.importing") : t("lu.import")}
             </button>
           ) : null}
-          <a className="btn mono" href={trendUrl(range, source, tool, model)}>{t("trend.open")} →</a>
+          <a className="btn mono" href={trendUrl(range, source, tool, model, metric === "tps" ? { metric: "tps" } : undefined)}>{t("trend.open")} →</a>
           <button type="button" className="btn mono" autoFocus onClick={onClose} aria-label={t("lu.closeLabel")}>{t("dialog.close")}</button>
         </div>
       </header>
@@ -463,7 +467,7 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
                   </button>
                 ))}
                 <button type="button" className="chip chip-info mono" aria-pressed={editingDates || typeof range === "object"}
-                  onClick={openDates}>{t("lu.range.custom")}</button>
+                  onClick={toggleDates}>{t("lu.range.custom")}</button>
               </div>
               <div className="chip-row" role="group" aria-label={t("lu.metrics")}>
                 {METRICS.map((item) => (
@@ -486,6 +490,7 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
                   <input className="input" required type="datetime-local" value={draftEnd} onChange={e => setDraftEnd(e.target.value)} />
                 </label>
                 <button type="submit" className="btn btn-info" disabled={!validDates}>{t("lu.apply")}</button>
+                <button type="button" className="btn" onClick={() => setEditingDates(false)}>{t("lu.cancel")}</button>
                 {!validDates ? <span role="status">{t("lu.rangeError")}</span> : null}
               </form>
             ) : null}
@@ -496,7 +501,13 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
                   setParents(parents.slice(0, -1));
                   setEditingDates(false);
                 }}>{t("lu.previous")}</button> : null}
-                {data?.range === range ? [data.bounds[0]!, data.bounds.at(-1)!].map(minute => localDateTime(minute).replace("T", " ")).join(" – ") : null}
+                {data?.range === range ? (
+                  typeof range === "object" ? (
+                    <button type="button" className="lu-period-edit mono" onClick={toggleDates} aria-expanded={editingDates} title={t("lu.editRange")}>
+                      {[data.bounds[0]!, data.bounds.at(-1)!].map(minute => localDateTime(minute).replace("T", " ")).join(" – ")}
+                    </button>
+                  ) : [data.bounds[0]!, data.bounds.at(-1)!].map(minute => localDateTime(minute).replace("T", " ")).join(" – ")
+                ) : null}
               </div>
             ) : null}
             <div className="lu-filters">

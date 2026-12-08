@@ -2455,6 +2455,23 @@ button.lu-col {
   min-width: 0;
   max-width: 100%;
 }
+.lu-period-edit {
+  padding: 2px 6px;
+  border: 1px dashed var(--border2);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.lu-period-edit:hover {
+  border-color: var(--info-border, var(--border));
+  color: var(--info-ink);
+}
+.lu-usd-partial {
+  text-decoration: underline dotted var(--dim);
+  text-underline-offset: 3px;
+  cursor: help;
+}
 .lu-breakdown {
   min-width: 0;
   border-top: 1px solid var(--border2);
