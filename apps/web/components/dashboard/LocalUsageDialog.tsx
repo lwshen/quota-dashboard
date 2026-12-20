@@ -444,6 +444,7 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
             </button>
           ) : null}
           <a className="btn mono" href={trendUrl(range, source, tool, model, metric === "tps" ? { metric: "tps" } : undefined)}>{t("trend.open")} →</a>
+          <a className="btn mono" href={trendUrl(range, source, tool, model, { cost: true })}>{t("cost.title")} →</a>
           <button type="button" className="btn mono" autoFocus onClick={onClose} aria-label={t("lu.closeLabel")}>{t("dialog.close")}</button>
         </div>
       </header>

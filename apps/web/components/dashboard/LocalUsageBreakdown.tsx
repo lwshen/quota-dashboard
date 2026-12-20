@@ -4,61 +4,12 @@ import { Fragment, useMemo, useState } from "react";
 import { useI18n } from "@/client/i18n";
 import { intlLocale } from "@/shared/i18n";
 import {
-  emptyTokenCounts, formatRate, MINUTE_MS, TOKEN_FIELDS, tokensPerSecond,
-  type LocalUsageColumn, type LocalUsagePoint, type ModelUsage,
+  formatRate, TOKEN_FIELDS, tokensPerSecond,
+  type LocalUsageColumn, type LocalUsagePoint,
 } from "@/shared/local-usage";
+import { summarizeUsage, usdFormatter, type Amount } from "@/shared/local-cost";
 
-type Amount = Omit<ModelUsage, "model"> & {
-  knownUsd: number;
-  hasPriced: boolean;
-  hasUnpriced: boolean;
-};
-
-function emptyAmount(): Amount {
-  return { ...emptyTokenCounts(), usd: 0, knownUsd: 0, hasPriced: false, hasUnpriced: false, durationMs: 0, timedOutput: 0 };
-}
-
-function addAmount(to: Amount, row: Omit<ModelUsage, "model">) {
-  for (const field of TOKEN_FIELDS) to[field] += row[field];
-  if (row.usd === null) {
-    to.usd = null;
-    to.hasUnpriced = true;
-  } else {
-    to.knownUsd += row.usd;
-    if (row.total > 0 || row.usd > 0) to.hasPriced = true;
-    if (to.usd !== null) to.usd += row.usd;
-  }
-  to.durationMs += row.durationMs;
-  to.timedOutput += row.timedOutput;
-}
-
-function addModel(models: Map<string, Amount>, row: ModelUsage) {
-  const amount = models.get(row.model) ?? emptyAmount();
-  addAmount(amount, row);
-  models.set(row.model, amount);
-}
-
-export function summarizeUsage(points: LocalUsagePoint[], columns: LocalUsageColumn[]) {
-  const models = new Map<string, Amount>();
-  const days = new Map<string, { models: Map<string, Amount>; total: Amount; covered: boolean }>();
-  const total = emptyAmount();
-  for (const [index, point] of points.entries()) {
-    const column = columns[index]!;
-    if (column.state === "future") continue;
-    const date = new Date(point.minute * MINUTE_MS);
-    const key = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
-    const day = days.get(key) ?? { models: new Map<string, Amount>(), total: emptyAmount(), covered: false };
-    day.covered ||= column.value !== null;
-    for (const row of point.models) {
-      addModel(models, row);
-      addModel(day.models, row);
-      addAmount(day.total, row);
-      addAmount(total, row);
-    }
-    days.set(key, day);
-  }
-  return { days, models, total };
-}
+export { summarizeUsage };
 
 export function LocalUsageBreakdown({ points, columns, pricesSyncedAt }: {
   points: LocalUsagePoint[]; columns: LocalUsageColumn[]; pricesSyncedAt: number | null;
@@ -68,10 +19,7 @@ export function LocalUsageBreakdown({ points, columns, pricesSyncedAt }: {
   const [expanded, setExpanded] = useState<string | null>(null);
   const { days, models, total } = useMemo(() => summarizeUsage(points, columns), [points, columns]);
   const locale = intlLocale(lang);
-  const currency = { style: "currency", currency: "USD" } as const;
-  const money = new Intl.NumberFormat(locale, currency);
-  const subCent = new Intl.NumberFormat(locale, { ...currency, maximumSignificantDigits: 2 });
-  const formatUsd = (usd: number) => (usd > 0 && usd < 0.01 ? subCent : money).format(usd);
+  const formatUsd = usdFormatter(locale);
   const counts = new Intl.NumberFormat(locale);
   function cells(row: Amount | null) {
     const tps = row ? tokensPerSecond(row.timedOutput, row.durationMs) : null;
