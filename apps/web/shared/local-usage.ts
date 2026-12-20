@@ -47,6 +47,7 @@ export interface LocalUsageTrend {
   tools: LocalUsageTool[];
   models: string[];
   lastImportedAt: number | null;
+  pricesSyncedAt: number | null;
 }
 
 export function emptyTokenCounts(): TokenCounts {

@@ -60,20 +60,25 @@ export function summarizeUsage(points: LocalUsagePoint[], columns: LocalUsageCol
   return { days, models, total };
 }
 
-export function LocalUsageBreakdown({ points, columns }: { points: LocalUsagePoint[]; columns: LocalUsageColumn[] }) {
+export function LocalUsageBreakdown({ points, columns, pricesSyncedAt }: {
+  points: LocalUsagePoint[]; columns: LocalUsageColumn[]; pricesSyncedAt: number | null;
+}) {
   const { lang, t } = useI18n();
   const [daily, setDaily] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const { days, models, total } = useMemo(() => summarizeUsage(points, columns), [points, columns]);
   const locale = intlLocale(lang);
-  const money = new Intl.NumberFormat(locale, { style: "currency", currency: "USD" });
+  const currency = { style: "currency", currency: "USD" } as const;
+  const money = new Intl.NumberFormat(locale, currency);
+  const subCent = new Intl.NumberFormat(locale, { ...currency, maximumSignificantDigits: 2 });
+  const formatUsd = (usd: number) => (usd > 0 && usd < 0.01 ? subCent : money).format(usd);
   const counts = new Intl.NumberFormat(locale);
   function cells(row: Amount | null) {
     const tps = row ? tokensPerSecond(row.timedOutput, row.durationMs) : null;
     const partialUsd = !!row && row.hasUnpriced && row.hasPriced;
     const usdText = !row ? "—"
-      : !row.hasUnpriced ? money.format(row.usd ?? 0)
-        : row.hasPriced ? `≥ ${money.format(row.knownUsd)}`
+      : !row.hasUnpriced ? formatUsd(row.usd ?? 0)
+        : row.hasPriced ? `≥ ${formatUsd(row.knownUsd)}`
           : t("lu.unpriced");
     return <>
       <td className={partialUsd ? "lu-usd-partial" : undefined} title={partialUsd ? t("lu.partialUsdNote") : undefined}>{usdText}</td>
@@ -113,7 +118,13 @@ export function LocalUsageBreakdown({ points, columns }: { points: LocalUsagePoi
           <tfoot><tr><th scope="row">{t("lu.sum")}</th>{cells(total)}</tr></tfoot>
         </table>
       </div>
-      <small>{t("lu.rateNote")}</small>
+      <small>
+        {pricesSyncedAt == null ? t("lu.bundledPrices") : t("lu.pricesSynced", {
+          time: new Date(pricesSyncedAt).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" }),
+        })}{" "}
+        {t("lu.rateNote")}
+        {models.has("codex-auto-review") && <> {t("lu.autoReviewRateNote")}</>}
+      </small>
     </section>
   );
 }
