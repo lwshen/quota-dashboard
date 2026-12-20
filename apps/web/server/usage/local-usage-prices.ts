@@ -1,8 +1,10 @@
-import type { TokenCounts } from "@/shared/local-usage";
+import { MINUTE_MS, type TokenCounts } from "@/shared/local-usage";
 
 // Standard USD per million tokens: input, output, short cache write, cache read.
-// Snapshot of https://github.com/BerriAI/litellm/blob/29466f78e9fa09048113188bf8137b827787368d/model_prices_and_context_window.json (2026-12-02).
-type Rates = [number, number, number | null, number | null];
+// https://github.com/BerriAI/litellm/blob/c5c31c528f0072d0fe29edadb8787780a028516a/model_prices_and_context_window.json (2026-12-20).
+// Retain the two retired Gemini 2.5 Flash previews from the 2026-12-02 snapshot.
+export type Rates = [number, number, number | null, number | null];
+export type PriceHistory = Map<string, { minute: number; rates: Rates }[]>;
 const rates: Record<string, Rates> = {
   "claude-fable-5": [10.0, 50.0, 12.5, 1.0],
   "claude-fable-5-1": [10.0, 50.0, 12.5, 0.25],
@@ -50,8 +52,11 @@ const rates: Record<string, Rates> = {
   "gemini-3.8-flash-cyber": [1.5, 7.5, null, 0.15],
   "gemini-4-argon": [4.0, 20.0, null, 0.2],
   "gemini-4-carbon": [4.0, 20.0, null, 0.2],
+  "gemini-4-helium": [1.5, 7.5, null, 0.075],
+  "gemini-4-helium-eap": [1.5, 7.5, null, 0.075],
   "gemini-4-hydrogen": [1.5, 7.5, null, 0.075],
   "gemini-4-neon": [3.0, 15.0, null, 0.15],
+  "gemini-helium": [1.5, 7.5, null, 0.075],
   "gpt-5": [1.25, 10.0, null, 0.125],
   "gpt-5-2025-08-07": [1.25, 10.0, null, 0.125],
   "gpt-5-chat": [1.25, 10.0, null, 0.125],
@@ -103,16 +108,20 @@ const rates: Record<string, Rates> = {
   "gpt-6-astra-law": [10.0, 50.0, null, 1.0],
   "gpt-6-cyber": [20.0, 100.0, 25.0, 2.0],
   "gpt-6-luna": [0.1, 0.5, 0.125, 0.01],
+  "gpt-6-luna-healthcare": [0.1, 0.5, 0.125, 0.01],
   "gpt-6-rosalind": [10.0, 50.0, 12.5, 1.0],
   "gpt-6-sol": [2.0, 10.0, 2.5, 0.2],
   "gpt-6.1-sol": [2.0, 10.0, 2.5, 0.1],
   "gpt-6.1-sol-healthcare": [2.0, 10.0, null, 0.1],
   "gpt-6.1-terra": [1.0, 5.0, 1.25, 0.05],
+  "gpt-6.1-terra-healthcare": [1.0, 5.0, 1.25, 0.05],
   "gpt-6.2-astra": [8.0, 40.0, 10.0, 0.4],
   "gpt-6.2-astra-healthcare": [8.0, 40.0, 10.0, 0.4],
   "gpt-6.2-astra-law": [8.0, 40.0, 10.0, 0.4],
   "gpt-6.2-sol": [2.0, 10.0, 2.5, 0.1],
   "gpt-6.2-sol-healthcare": [2.0, 10.0, 2.5, 0.1],
+  "gpt-6.3-astra": [8.0, 40.0, 10.0, 0.4],
+  "gpt-6.3-astra-healthcare": [8.0, 40.0, 10.0, 0.4],
   "o3": [2.0, 8.0, null, 0.5],
   "o3-2025-04-16": [2.0, 8.0, null, 0.5],
   "o3-deep-research": [10.0, 40.0, null, 2.5],
@@ -127,15 +136,33 @@ const rates: Record<string, Rates> = {
   "o4-mini-deep-research-2025-06-26": [2.0, 8.0, null, 0.5],
 };
 
-function resolveRates(model: string): Rates | undefined {
-  if (Object.hasOwn(rates, model)) return rates[model];
-  // Antigravity appends reasoning-effort suffixes (e.g. "-high", "-medium") to base model IDs.
-  const base = model.replace(/-(?:minimal|low|medium|high|thinking)$/, "");
-  return base !== model && Object.hasOwn(rates, base) ? rates[base] : undefined;
+// https://aistudio.google.com/docs/pricing#gemini-3.8-flash
+// The 3.7 endpoint routes to 3.8. Use UTC for the advertised end of promotional pricing.
+const flashChangeMinute = Date.UTC(2027, 0, 1) / MINUTE_MS;
+const flashStandard: Rates = [1.5, 7.5, null, 0.15];
+
+function resolveRates(model: string, minute: number, history?: PriceHistory): Rates | undefined {
+  // Antigravity adds effort suffixes and sometimes a tier marker to Gemini 4 IDs.
+  let base = model;
+  if (!history?.has(base) && !Object.hasOwn(rates, base)) {
+    base = model.replace(/-(?:minimal|low|medium|high|xhigh|max|thinking)$/, "");
+    if (base.startsWith("gemini-") && base !== model && !history?.has(base)) base = base.replace(/-tiered$/, "");
+  }
+  // Codex uses GPT-5.6 Luna for auto-review: https://community.openai.com/t/1388484
+  if (model === "codex-auto-review" && !history?.has(model)) base = "gpt-5.6-luna";
+  const synced = history?.get(base)?.find(entry => entry.minute <= minute);
+  const bundled = Object.hasOwn(rates, base) ? rates[base] : undefined;
+  if (/^gemini-3\.[678]-flash$/.test(base)) {
+    if (minute < flashChangeMinute) return bundled;
+    if (!synced || synced.rates.every((rate, i) => rate === bundled?.[i])) return flashStandard;
+  }
+  return synced?.rates ?? bundled;
 }
 
-export function estimateLocalUsageUsd(model: string, tokens: TokenCounts): number | null {
-  const rate = resolveRates(model);
+export function estimateLocalUsageUsd(
+  model: string, tokens: TokenCounts, minute = Date.now() / MINUTE_MS, history?: PriceHistory,
+): number | null {
+  const rate = resolveRates(model, minute, history);
   if (!rate) return tokens.total === 0 ? 0 : null;
   const [input, output, write, read] = rate;
   if ((tokens.cacheWrite && write === null) || (tokens.cacheRead && read === null)) return null;

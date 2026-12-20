@@ -49,6 +49,11 @@ export function db(): Database.Database {
       state     TEXT NOT NULL,
       PRIMARY KEY (provider, alert_key)
     );
+    CREATE TABLE IF NOT EXISTS local_usage_price_cache (
+      id         INTEGER PRIMARY KEY CHECK (id = 1),
+      synced_at  INTEGER NOT NULL,
+      history    TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS local_usage_reports (
       source       TEXT NOT NULL,
       tool         TEXT NOT NULL,

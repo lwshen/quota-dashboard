@@ -62,9 +62,15 @@ pnpm dev
 node scripts/export-local-usage.mjs "我的设备" > local-usage.json
 ```
 
-登录看板，打开 **本地用量 → 导入用量**，选择生成的 JSON。支持今天、近 7 天、近 30 天、本月至今和自定义起止时刻（最长 32 天），均按浏览器时区统计。点击日柱或小时柱可查看该时段的明细，点击「上一级时段」可返回。费用按内置 LiteLLM 价格表的标准 API 费率估算，可按模型查看预估费用与已计时响应的加权输出速度（tok/s），也可切到「按天」展开每天的模型明细。可以按设备、工具和模型筛选，并切换总 Token、非缓存输入、输出、缓存用量及输出速度（tok/s）。
+登录看板，打开 **本地用量 → 导入用量**，选择生成的 JSON。支持今天、近 7 天、近 30 天、本月至今和自定义起止时刻（最长 32 天），均按浏览器时区统计。点击日柱或小时柱可查看该时段的明细，点击「上一级时段」可返回。费用按标准 API 短上下文费率估算，可按模型查看预估费用与已计时响应的加权输出速度（tok/s），也可切到「按天」展开每天的模型明细。可以按设备、工具和模型筛选，并切换总 Token、非缓存输入、输出、缓存用量及输出速度（tok/s）。
 
 脚本读取 Claude Code 的 `~/.claude/projects` 和 `~/.config/claude/projects`，Codex 的 `~/.codex/sessions` 和 `~/.codex/archived_sessions`，以及 Antigravity 的 `~/.gemini/antigravity/brain`、`~/.gemini/antigravity-cli/brain` 和 `~/.gemini/antigravity-ide/brain`。可以通过 `CLAUDE_PROJECTS_DIR`、`CLAUDE_CONFIG_DIR`、`CODEX_HOME` 或 `ANTIGRAVITY_HOME` 指定自定义目录。导出文件包含近 31 天按分钟和模型汇总的 token 数与响应耗时，原始会话日志保留在设备上。
+
+#### 价格表自动更新
+
+服务器启动时检查 [LiteLLM 公开价格表](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json)，每 24 小时在后台更新一次。只下载公开文件，不发送本地用量、模型清单或凭据。费用表下方显示上次成功同步时间。同步失败时每小时重试，继续使用 SQLite 缓存和内置价格。设置 `LOCAL_USAGE_PRICE_SYNC=false` 并重启可关闭联网更新。此开关独立于 `ENABLE_POLLER`。
+
+首次收录的模型会自动补算已有用量，无需重新导入。之后的价格变化从同步时起生效，另有明确生效日期的规则按用量时间计算。未收录的模型或缺少适用缓存费率的用量仍显示「价格未知」。
 
 #### 自动上传
 

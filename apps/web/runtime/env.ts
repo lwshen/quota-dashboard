@@ -54,6 +54,7 @@ export const ENV = {
   authDisabled: (process.env.AUTH_DISABLED ?? "false") === "true",
   // Optional write-only credential for device reports. The admin session still controls reads.
   localUsageUploadToken: process.env.LOCAL_USAGE_UPLOAD_TOKEN?.trim() ?? "",
+  localUsagePriceSync: process.env.LOCAL_USAGE_PRICE_SYNC !== "false",
   // Logs raw quota API responses to the server console; never exposes them to clients.
   debug: (process.env.DEBUG ?? "false") === "true",
   // Feishu (Lark) custom-bot webhook for quota-reset notifications; unset disables them.

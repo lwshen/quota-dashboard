@@ -295,6 +295,59 @@ test("reports accept all three local tools and price Antigravity models includin
   assert.equal(estimateLocalUsageUsd("gemini-4-neon-high", { ...geminiCounts, cacheWrite: 1 }), null);
 });
 
+test("local usage prices Codex review, Gemini tiers and GPT-6.3 without guessing unknown variants", () => {
+  const { estimateLocalUsageUsd } = createWebLoader().load("server/usage/local-usage-prices");
+  const cost = (model, input, output, cacheRead, cacheWrite = 0) => estimateLocalUsageUsd(model, {
+    input, output, cacheRead, cacheWrite, total: input + output + cacheRead + cacheWrite,
+  });
+  assert.equal(cost("codex-auto-review", 5_757_388, 146_660, 121_351_480), 3.7544992);
+  assert.equal(cost("gemini-4-hydrogen-tiered-high", 57_649, 12_870, 54_770), 0.18710625);
+  assert.equal(cost("gpt-6.3-astra", 8_252_163, 1_340_038, 666_148_315), 386.07815);
+  assert.equal(cost("gpt-6.3-astra-healthcare", 0, 0, 0, 1_000_000), 10);
+  assert.equal(cost("gemini-4-helium-tiered-xhigh", 1_000_000, 0, 0), 1.5);
+  assert.equal(cost("gemini-4-hydrogen-tiered-medium", 0, 0, 0, 1), null);
+  assert.equal(cost("gemini-4-hydrogen-unknown-high", 1, 0, 0), null);
+  assert.equal(cost("gpt-6.3-astra-tiered-high", 1, 0, 0), null);
+  assert.equal(cost("codex-auto-review-preview", 1, 0, 0), null);
+});
+
+test("the cost table distinguishes sub-cent usage from zero and explains auto-review estimates", () => {
+  const loader = createWebLoader();
+  const { LocalUsageBreakdown } = loader.load("components/dashboard/LocalUsageBreakdown");
+  const { emptyTokenCounts } = loader.load("shared/local-usage");
+  const { renderToStaticMarkup } = webRequire("react-dom/server");
+  const row = { ...emptyTokenCounts(), durationMs: 0, timedOutput: 0, usd: 0 };
+  const models = [
+    { ...row, model: "claude-sonnet-4-5", input: 36, output: 22, total: 58, usd: 0.000438 },
+    { ...row, model: "codex-auto-review", input: 1_000_000, total: 1_000_000, usd: 0.2 },
+    { ...row, model: "idle" },
+  ];
+  const html = renderToStaticMarkup(webRequire("react").createElement(LocalUsageBreakdown, {
+    points: [{ minute: 1, models }], columns: [{ state: "value", value: 1_000_058 }],
+  }));
+  assert.match(html, /\$0\.00044</);
+  assert.match(html, /\$0\.00</);
+  assert.match(html, /GPT-5\.6 Luna/);
+});
+
+test("a single chart column prices Flash usage on both sides of the promotion cutoff", t => {
+  const loader = createWebLoader(name => name === "@/runtime/env" ? { ENV: { dbPath: ":memory:" } } : undefined);
+  t.after(() => loader.load("server/storage/db").db().close());
+  const { readLocalUsageTrend, saveLocalUsageReport } = loader.load("server/storage/local-usage");
+  const cutoff = Date.UTC(2027, 0, 1) / 60_000;
+  const now = (cutoff + 1) * 60_000;
+  const buckets = [cutoff - 1, cutoff].map(minute => ({
+    minute, model: "gemini-3.8-flash-high", input: 1_000_000, output: 100_000,
+    cacheWrite: 0, cacheRead: 1_000_000, total: 2_100_000,
+  }));
+  saveLocalUsageReport({ version: 1, source: "Laptop", capturedAt: now,
+    reports: [{ tool: "antigravity", from: cutoff - 1, buckets }] }, now);
+  const costs = bounds => readLocalUsageTrend(bounds, { source: null, tool: null, model: null })
+    .points.map(point => point.models[0].usd);
+  assert.deepEqual(costs([cutoff - 1, cutoff, cutoff + 1]), [1.2, 2.4]);
+  assert.deepEqual(costs([cutoff - 1, cutoff + 1]), [1.2 + 2.4]);
+});
+
 test("the local exporter skips a tool that fails to read without blocking other tools", (t) => {
   const root = mkdtempSync(join(tmpdir(), "quota-local-usage-err-"));
   const restore = [];

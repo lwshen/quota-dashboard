@@ -62,9 +62,15 @@ From the repository directory on a device running Claude Code, Codex, or Antigra
 node scripts/export-local-usage.mjs "My device" > local-usage.json
 ```
 
-Sign in to the dashboard, open **本地用量** (Local usage), and choose **导入用量** (Import usage). Choose today, the last 7 or 30 days, month to date, or custom start and end times up to 32 days apart in the browser’s timezone. Click a day or hour to inspect its usage and return using **Previous range**. View estimated USD costs and weighted output speed (tok/s) by model or expand a date under **By day**. Estimates use standard API rates from the bundled LiteLLM price snapshot. Filter by device, tool, or model and switch between total, uncached input, output, cache token counts, and output speed (tok/s).
+Sign in to the dashboard, open **本地用量** (Local usage), and choose **导入用量** (Import usage). Choose today, the last 7 or 30 days, month to date, or custom start and end times up to 32 days apart in the browser’s timezone. Click a day or hour to inspect its usage and return using **Previous range**. View estimated USD costs and weighted output speed (tok/s) by model or expand a date under **By day**. Estimates use standard short-context API rates. Filter by device, tool, or model and switch between total, uncached input, output, cache token counts, and output speed (tok/s).
 
 The script reads `~/.claude/projects` and `~/.config/claude/projects` for Claude Code, `~/.codex/sessions` and `~/.codex/archived_sessions` for Codex, and `~/.gemini/antigravity/brain`, `~/.gemini/antigravity-cli/brain`, and `~/.gemini/antigravity-ide/brain` for Antigravity. Set `CLAUDE_PROJECTS_DIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or `ANTIGRAVITY_HOME` for custom paths. The export contains up to 31 days of token counts and aggregated response durations grouped by minute and model. The original session logs stay on the device.
+
+#### Automatic price updates
+
+The server checks the [public LiteLLM price list](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json) on startup and refreshes it in the background every 24 hours. It downloads the public file without sending usage, model names, or credentials. The cost table shows the last successful sync. If a download fails, the server retries hourly and continues using SQLite and bundled prices. Set `LOCAL_USAGE_PRICE_SYNC=false` and restart to disable downloads independently of `ENABLE_POLLER`.
+
+Newly priced models apply to existing usage without another import. Later rate changes apply from the sync time unless an explicit effective date is known. Unlisted models and usage with missing cache rates still show as unpriced.
 
 #### Automatic upload
 

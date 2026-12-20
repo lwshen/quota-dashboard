@@ -1,9 +1,10 @@
 import {
   DAY_MINUTES, LOCAL_USAGE_TOOLS, MAX_RANGE_MINUTES, MINUTE_MS, TOKEN_FIELDS, emptyTokenCounts, isLocalUsageTool,
-  type LocalUsagePoint, type LocalUsageReport, type LocalUsageTool, type LocalUsageTrend, type TokenCounts,
+  type LocalUsagePoint, type LocalUsageReport, type LocalUsageTool, type LocalUsageTrend, type ModelUsage, type TokenCounts,
 } from "@/shared/local-usage";
 import { estimateLocalUsageUsd } from "@/server/usage/local-usage-prices";
 import { db } from "./db";
+import { readLocalUsagePrices } from "./local-usage-prices";
 
 function isLabel(value: unknown): value is string {
   return typeof value === "string" && value.length >= 1 && value.length <= 160
@@ -142,14 +143,18 @@ function queryLocalUsageTrend(database: ReturnType<typeof db>, bounds: number[],
     const partial = selected.some((report) => report.start > minute || report.capturedAt < end * MINUTE_MS);
     return { minute, models: [], tokens: selected.length > 0 && !partial ? emptyTokenCounts() : null, durationMs: 0, timedOutput: 0, partial };
   });
-  const byModel = points.map(() => new Map<string, TokenCounts & { durationMs: number; timedOutput: number }>());
+  const prices = readLocalUsagePrices();
+  const byModel = points.map(() => new Map<string, ModelUsage>());
   let index = 0;
   for (const row of rows) {
     while (row.minute >= bounds[index + 1]!) index++;
     const point = points[index]!;
     const tokens = point.tokens ??= emptyTokenCounts();
     const models = byModel[index]!;
-    const counts = models.get(row.model) ?? { ...emptyTokenCounts(), durationMs: 0, timedOutput: 0 };
+    const counts = models.get(row.model) ?? { model: row.model, ...emptyTokenCounts(), usd: 0, durationMs: 0, timedOutput: 0 };
+    // A chart column can span a price change, even within a single local day.
+    const usd = estimateLocalUsageUsd(row.model, row, row.minute, prices.history);
+    counts.usd = counts.usd === null || usd === null ? null : counts.usd + usd;
     for (const field of TOKEN_FIELDS) {
       tokens[field] += row[field];
       counts[field] += row[field];
@@ -161,13 +166,12 @@ function queryLocalUsageTrend(database: ReturnType<typeof db>, bounds: number[],
     models.set(row.model, counts);
   }
   for (const [index, models] of byModel.entries()) {
-    points[index]!.models = Array.from(models, ([model, counts]) => ({
-      model, ...counts, usd: estimateLocalUsageUsd(model, counts),
-    }));
+    points[index]!.models = Array.from(models.values());
   }
 
   return {
     points, sources, tools, models,
+    pricesSyncedAt: prices.syncedAt,
     lastImportedAt: selected.reduce<number | null>((latest, report) => Math.max(latest ?? 0, report.importedAt), null),
   };
 }

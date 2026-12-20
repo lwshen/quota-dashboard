@@ -415,7 +415,7 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
               <span><i className="lu-key lu-key-gap" aria-hidden="true" />{t("lu.lgGap")}</span>
             </span>
           </div>
-          <LocalUsageBreakdown points={data.trend.points} columns={columns} />
+          <LocalUsageBreakdown points={data.trend.points} columns={columns} pricesSyncedAt={data.trend.pricesSyncedAt} />
         </div>
       </>
     );
