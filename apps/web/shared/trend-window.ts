@@ -6,6 +6,7 @@ export type TrendMetric = "tokens" | "tps";
 export type TimeWindow = { start: number; end: number };
 
 export interface TrendUrlOptions {
+  cost?: boolean;
   metric?: TrendMetric;
   byModel?: boolean;
   interval?: Interval;
@@ -96,7 +97,7 @@ export function trendUrl(
   if (options?.metric === "tps") params.set("metric", "tps");
   if (options?.byModel === false) params.set("group", "total");
   if (options?.interval) params.set("interval", String(options.interval));
-  return `/usage-trend?${params}`;
+  return `${options?.cost ? "/cost-analysis" : "/usage-trend"}?${params}`;
 }
 
 export function trendBounds(range: LocalUsageRange, interval: Interval, now: Date) {

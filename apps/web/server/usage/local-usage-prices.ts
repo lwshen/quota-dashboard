@@ -159,13 +159,23 @@ function resolveRates(model: string, minute: number, history?: PriceHistory): Ra
   return synced?.rates ?? bundled;
 }
 
-export function estimateLocalUsageUsd(
+export function estimateLocalUsageCost(
   model: string, tokens: TokenCounts, minute = Date.now() / MINUTE_MS, history?: PriceHistory,
-): number | null {
+) {
   const rate = resolveRates(model, minute, history);
-  if (!rate) return tokens.total === 0 ? 0 : null;
+  if (!rate) return tokens.total === 0 ? { usd: 0, savedUsd: 0 } : null;
   const [input, output, write, read] = rate;
   if ((tokens.cacheWrite && write === null) || (tokens.cacheRead && read === null)) return null;
-  return (tokens.input * input + tokens.output * output + tokens.cacheWrite * (write ?? 0)
-    + tokens.cacheRead * (read ?? 0)) / 1_000_000;
+  const cacheCost = tokens.cacheWrite * (write ?? 0) + tokens.cacheRead * (read ?? 0);
+  // A cache write replaces a regular input token and can cost more than that token.
+  return {
+    usd: (tokens.input * input + tokens.output * output + cacheCost) / 1_000_000,
+    savedUsd: ((tokens.cacheWrite + tokens.cacheRead) * input - cacheCost) / 1_000_000,
+  };
+}
+
+export function estimateLocalUsageUsd(
+  model: string, tokens: TokenCounts, minute?: number, history?: PriceHistory,
+): number | null {
+  return estimateLocalUsageCost(model, tokens, minute, history)?.usd ?? null;
 }

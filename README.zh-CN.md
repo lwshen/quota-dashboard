@@ -66,6 +66,14 @@ node scripts/export-local-usage.mjs "我的设备" > local-usage.json
 
 脚本读取 Claude Code 的 `~/.claude/projects` 和 `~/.config/claude/projects`，Codex 的 `~/.codex/sessions` 和 `~/.codex/archived_sessions`，以及 Antigravity 的 `~/.gemini/antigravity/brain`、`~/.gemini/antigravity-cli/brain` 和 `~/.gemini/antigravity-ide/brain`。可以通过 `CLAUDE_PROJECTS_DIR`、`CLAUDE_CONFIG_DIR`、`CODEX_HOME` 或 `ANTIGRAVITY_HOME` 指定自定义目录。导出文件包含近 31 天按分钟和模型汇总的 token 数与响应耗时，原始会话日志保留在设备上。
 
+#### 费用分析
+
+登录后，从总览打开 **费用分析**（默认近 7 天），或从 **本地用量** 和 **使用趋势** 带入当前时间范围及设备、工具、模型筛选。费用趋势可显示合计或按模型堆叠。选择柱子查看该时段费用，再点「查看明细」逐级查看小时和分钟。键盘可用左右方向键选择，回车进入明细。
+
+- 预估费用按标准 API 费率计算，与订阅账单可能不同。日均费用按有采集数据的本地日期计算，包含有记录的空闲日和未结束的当天。
+- 无缓存费用将缓存读写 Token 都按普通输入计价，输出费用保持不变。净节省为无缓存费用减去预估费用，节省率以无缓存费用为分母。缓存写入成本较高时，净节省可能为负。
+- 缓存命中率按 Token 统计，等于缓存读取量除以全部输入量（非缓存输入、缓存读取和缓存写入之和）。未定价用量参与命中率统计，费用和节省仅统计可定价部分。
+
 #### 价格表自动更新
 
 服务器启动时检查 [LiteLLM 公开价格表](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json)，每 24 小时在后台更新一次。只下载公开文件，不发送本地用量、模型清单或凭据。费用表下方显示上次成功同步时间。同步失败时每小时重试，继续使用 SQLite 缓存和内置价格。设置 `LOCAL_USAGE_PRICE_SYNC=false` 并重启可关闭联网更新。此开关独立于 `ENABLE_POLLER`。

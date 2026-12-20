@@ -77,6 +77,7 @@ export function Header({
               {refreshing ? t("header.refreshing") : t("header.refresh")}
             </button>
             <button type="button" className="btn mono" onClick={onOpenLocalUsage}>{t("header.localUsage")}</button>
+            <a className="btn mono" href="/cost-analysis?range=7d">{t("cost.title")}</a>
             <button type="button" className="btn btn-accent mono" onClick={onManageProviders}>{t("header.accounts")}</button>
             <div className="menu-anchor">
               <button type="button" className="btn mono" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>

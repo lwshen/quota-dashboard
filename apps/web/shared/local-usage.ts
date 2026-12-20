@@ -28,6 +28,9 @@ export interface LocalUsageReport {
 export interface ModelUsage extends TokenCounts {
   model: string;
   usd: number | null;
+  /** Priced portion of an interval containing both priced and unpriced usage. */
+  pricedUsd?: number;
+  savedUsd: number | null;
   durationMs: number;
   timedOutput: number;
 }

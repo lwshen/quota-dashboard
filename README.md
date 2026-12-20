@@ -66,6 +66,14 @@ Sign in to the dashboard, open **本地用量** (Local usage), and choose **导�
 
 The script reads `~/.claude/projects` and `~/.config/claude/projects` for Claude Code, `~/.codex/sessions` and `~/.codex/archived_sessions` for Codex, and `~/.gemini/antigravity/brain`, `~/.gemini/antigravity-cli/brain`, and `~/.gemini/antigravity-ide/brain` for Antigravity. Set `CLAUDE_PROJECTS_DIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or `ANTIGRAVITY_HOME` for custom paths. The export contains up to 31 days of token counts and aggregated response durations grouped by minute and model. The original session logs stay on the device.
 
+#### Cost analysis
+
+After signing in, open **Cost analysis** from the dashboard for the last seven days. Opening it from **Local usage** or **Usage Trend** keeps the current range and device, tool, and model filters. Switch between total and stacked costs by model. Select a bar and open its details to drill down to hours and minutes. You can also use the arrow keys and Enter.
+
+- Estimates use standard API rates and can differ from subscription charges. Daily averages count local dates with collected data, including covered idle days and the current partial day.
+- The uncached estimate charges cache reads and writes at the regular input rate and leaves output cost unchanged. Net savings subtract estimated cost from this baseline. The savings rate divides that difference by the baseline. Write premiums can make savings negative.
+- The token hit rate divides cached reads by all input tokens, including writes. Unpriced usage counts toward the hit rate. Costs and savings cover priced usage only.
+
 #### Automatic price updates
 
 The server checks the [public LiteLLM price list](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json) on startup and refreshes it in the background every 24 hours. It downloads the public file without sending usage, model names, or credentials. The cost table shows the last successful sync. If a download fails, the server retries hourly and continues using SQLite and bundled prices. Set `LOCAL_USAGE_PRICE_SYNC=false` and restart to disable downloads independently of `ENABLE_POLLER`.

@@ -2,7 +2,7 @@ import {
   DAY_MINUTES, LOCAL_USAGE_TOOLS, MAX_RANGE_MINUTES, MINUTE_MS, TOKEN_FIELDS, emptyTokenCounts, isLocalUsageTool,
   type LocalUsagePoint, type LocalUsageReport, type LocalUsageTool, type LocalUsageTrend, type ModelUsage, type TokenCounts,
 } from "@/shared/local-usage";
-import { estimateLocalUsageUsd } from "@/server/usage/local-usage-prices";
+import { estimateLocalUsageCost } from "@/server/usage/local-usage-prices";
 import { db } from "./db";
 import { readLocalUsagePrices } from "./local-usage-prices";
 
@@ -151,10 +151,20 @@ function queryLocalUsageTrend(database: ReturnType<typeof db>, bounds: number[],
     const point = points[index]!;
     const tokens = point.tokens ??= emptyTokenCounts();
     const models = byModel[index]!;
-    const counts = models.get(row.model) ?? { model: row.model, ...emptyTokenCounts(), usd: 0, durationMs: 0, timedOutput: 0 };
+    const counts: ModelUsage = models.get(row.model) ?? {
+      model: row.model, ...emptyTokenCounts(), usd: 0, savedUsd: 0, durationMs: 0, timedOutput: 0,
+    };
     // A chart column can span a price change, even within a single local day.
-    const usd = estimateLocalUsageUsd(row.model, row, row.minute, prices.history);
-    counts.usd = counts.usd === null || usd === null ? null : counts.usd + usd;
+    const cost = estimateLocalUsageCost(row.model, row, row.minute, prices.history);
+    if (!cost) {
+      if (counts.usd !== null && counts.usd > 0) counts.pricedUsd = counts.usd;
+      counts.usd = null;
+      if (counts.pricedUsd === undefined) counts.savedUsd = null;
+    } else if (row.total > 0 || cost.usd > 0) {
+      if (counts.usd === null) counts.pricedUsd = (counts.pricedUsd ?? 0) + cost.usd;
+      else counts.usd += cost.usd;
+      counts.savedUsd = (counts.savedUsd ?? 0) + cost.savedUsd;
+    }
     for (const field of TOKEN_FIELDS) {
       tokens[field] += row[field];
       counts[field] += row[field];

@@ -4,6 +4,10 @@
   padding: 32px clamp(16px, 3vw, 48px);
   color: var(--text);
 }
+.trend-nav {
+  display: flex;
+  justify-content: space-between;
+}
 .trend-back {
   color: var(--info-ink);
   font-size: 14px;

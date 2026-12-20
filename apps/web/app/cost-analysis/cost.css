@@ -1,0 +1,148 @@
+.cost-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  padding: 1px;
+  background: var(--border2);
+  margin: 20px 0;
+}
+.cost-kpis > div {
+  background: var(--group);
+  padding: clamp(12px, 1.6vw, 22px);
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text2);
+  overflow-wrap: anywhere;
+}
+.cost-kpis strong {
+  font-size: clamp(18px, 2vw, 30px);
+  letter-spacing: -0.04em;
+  color: var(--text);
+}
+.cost-kpis > div:first-child strong { color: var(--info-ink); }
+.cost-analysis .cost-gain { color: var(--good-ink); }
+.cost-analysis .cost-loss, .cost-warning { color: var(--warn-ink); }
+.cost-kpis small, .cost-notes {
+  color: var(--dim);
+  font-size: 12px;
+}
+.cost-notes { line-height: 1.6; margin-top: 16px; }
+.cost-notes p { margin: 3px 0; }
+.cost-warning { font-size: 13px; }
+.cost-plot {
+  position: relative;
+  display: flex;
+  height: clamp(185px, 28vh, 320px);
+  margin: 36px 22px 38px 68px;
+  color: var(--dim);
+  font-size: 11px;
+}
+.cost-grid {
+  position: absolute;
+  width: 100%;
+  height: 1px;
+  background: var(--border);
+}
+.cost-grid span {
+  position: absolute;
+  right: calc(100% + 10px);
+  transform: translateY(-50%);
+}
+.cost-bar {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  align-items: end;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.cost-bar.gap {
+  background: repeating-linear-gradient(-45deg, transparent 0 5px, var(--border2) 5px 6px);
+}
+.cost-bar.zero::before {
+  content: "";
+  background: var(--border3);
+  width: min(60%, 70px);
+  height: 2px;
+}
+.cost-bar[aria-pressed="true"] {
+  background-color: color-mix(in srgb, var(--info) 10%, transparent);
+  box-shadow: inset 0 -2px var(--info-ink);
+  color: var(--info-ink);
+}
+.cost-stack {
+  display: flex;
+  flex-direction: column-reverse;
+  width: min(68%, 78px);
+  min-height: 2px;
+  background: var(--info);
+}
+.cost-stack i { flex-basis: 0; }
+.cost-unknown { position: absolute; top: -18px; color: var(--warn-ink); }
+.cost-tick { position: absolute; top: calc(100% + 8px); white-space: nowrap; }
+.cost-legend, .cost-legend span, .cost-name, .cost-share {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+}
+.cost-legend {
+  justify-content: center;
+  gap: 6px 16px;
+  flex-wrap: wrap;
+  color: var(--text2);
+}
+.cost-legend span { overflow-wrap: anywhere; }
+.cost-analysis h3 { font-size: 16px; margin: 26px 0 10px; }
+.cost-analysis .lu-table-scroll td, .cost-analysis .lu-table-scroll th { padding: 10px; }
+.cost-analysis tbody tr:hover { background: var(--group); }
+.cost-share { justify-content: space-between; min-width: 106px; }
+.cost-share span { width: 52px; height: 5px; background: var(--track); }
+.cost-share i { display: block; height: 100%; }
+@media (max-width: 760px) {
+  .cost-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cost-kpis > div { font-size: 12px; padding: 10px 8px; }
+  .cost-kpis strong { font-size: clamp(14px, 4.3vw, 20px); }
+  .cost-kpis small { font-size: 11px; }
+  .cost-plot { margin-left: 56px; margin-right: 14px; font-size: 10px; }
+  .cost-tick.minor { display: none; }
+  .cost-analysis .trend-detail dl { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .cost-analysis .trend-detail dd { font-size: 14px; }
+  .cost-legend { justify-content: flex-start; }
+}
+.cost-legend b { font-weight: 500; color: var(--text); }
+@media (max-width: 1300px) {
+  .cost-analysis .lu-table-scroll td, .cost-analysis .lu-table-scroll th { padding: 10px 6px; }
+}
+@media (max-width: 850px) {
+  .cost-analysis .lu-table-scroll table, .cost-analysis tbody { display: block; }
+  .cost-analysis thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+  .cost-analysis tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 1px solid var(--border2);
+  }
+  .cost-analysis .lu-table-scroll th[scope="row"] {
+    grid-column: 1 / -1;
+    background: var(--group);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .cost-analysis .lu-table-scroll tbody td { text-align: left; font-size: 13px; }
+  .cost-analysis td::before {
+    display: block;
+    content: attr(data-label);
+    font: 11px var(--font-sans);
+    color: var(--dim);
+    margin-bottom: 4px;
+  }
+  .cost-share { justify-content: start; font-size: inherit; }
+}
