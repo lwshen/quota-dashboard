@@ -2,6 +2,7 @@ import { MINUTE_MS, type TokenCounts } from "@/shared/local-usage";
 
 // Standard USD per million tokens: input, output, short cache write, cache read.
 // https://github.com/BerriAI/litellm/blob/c5c31c528f0072d0fe29edadb8787780a028516a/model_prices_and_context_window.json (2026-12-20).
+// Claude Opus and Sonnet 5.6: https://platform.claude.com/docs/en/about-claude/pricing
 // Retain the two retired Gemini 2.5 Flash previews from the 2026-12-02 snapshot.
 export type Rates = [number, number, number | null, number | null];
 export type PriceHistory = Map<string, { minute: number; rates: Rates }[]>;
@@ -27,12 +28,14 @@ const rates: Record<string, Rates> = {
   "claude-opus-4-8": [5.0, 25.0, 6.25, 0.5],
   "claude-opus-5": [5.0, 25.0, 6.25, 0.5],
   "claude-opus-5-5": [4.0, 20.0, 5.0, 0.2],
+  "claude-opus-5-6": [4.0, 20.0, 5.0, 0.2],
   "claude-opus-latest": [4.0, 20.0, 5.0, 0.2],
   "claude-sonnet-4-5": [3.0, 15.0, 3.75, 0.3],
   "claude-sonnet-4-5-20250929": [3.0, 15.0, 3.75, 0.3],
   "claude-sonnet-4-6": [3.0, 15.0, 3.75, 0.3],
   "claude-sonnet-5": [2.0, 10.0, 2.5, 0.2],
   "claude-sonnet-5-5": [2.0, 10.0, 2.5, 0.1],
+  "claude-sonnet-5-6": [2.0, 10.0, 2.5, 0.1],
   "claude-sonnet-latest": [2.0, 10.0, 2.5, 0.1],
   "gemini-2.5-flash": [0.3, 2.5, null, 0.03],
   "gemini-2.5-flash-lite": [0.1, 0.4, null, 0.01],

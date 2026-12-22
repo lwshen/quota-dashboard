@@ -295,11 +295,13 @@ test("reports accept all three local tools and price Antigravity models includin
   assert.equal(estimateLocalUsageUsd("gemini-4-neon-high", { ...geminiCounts, cacheWrite: 1 }), null);
 });
 
-test("local usage prices Codex review, Gemini tiers and GPT-6.3 without guessing unknown variants", () => {
+test("local usage prices Claude 5.6, Codex review, Gemini tiers and GPT-6.3 without guessing unknown variants", () => {
   const { estimateLocalUsageUsd } = createWebLoader().load("server/usage/local-usage-prices");
   const cost = (model, input, output, cacheRead, cacheWrite = 0) => estimateLocalUsageUsd(model, {
     input, output, cacheRead, cacheWrite, total: input + output + cacheRead + cacheWrite,
   });
+  assert.equal(cost("claude-opus-5-6", 1_000_000, 100_000, 3_000_000, 200_000), 7.6);
+  assert.equal(cost("claude-sonnet-5-6", 1_000_000, 100_000, 3_000_000, 200_000), 3.8);
   assert.equal(cost("codex-auto-review", 5_757_388, 146_660, 121_351_480), 3.7544992);
   assert.equal(cost("gemini-4-hydrogen-tiered-high", 57_649, 12_870, 54_770), 0.18710625);
   assert.equal(cost("gpt-6.3-astra", 8_252_163, 1_340_038, 666_148_315), 386.07815);
