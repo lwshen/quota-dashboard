@@ -115,18 +115,17 @@ test("English cards translate stored RightAPI balance details without changing t
   assert.doesNotMatch(html, /\p{Script=Han}/u);
 });
 
-test("English credential forms localize descriptor help, accessible names, CLI commands and stored errors", () => {
+test("English credential forms localize descriptor help, accessible names and stored errors", () => {
   const { AddCredentialForm } = load("components/accounts/AddCredentialForm.tsx");
   for (const id of core.ALL_PROVIDERS) {
     const form = React.createElement(AddCredentialForm, {
       provider: { ...core.getDescriptor(id), enabled: true }, accountId: "example",
-      credential: { configuredKeys: [], fetchError: "agy 查询超时" },
+      credential: { configuredKeys: [], fetchError: "凭据续期失败，请稍后重试" },
       onBusyChange() {}, onSaved: async () => {},
     });
     const html = renderToStaticMarkup(React.createElement(I18nProvider, { initialLang: "en", initialPref: "en" }, form));
-    assert.match(html, /The agy request timed out/);
+    assert.match(html, /Credential renewal failed/);
     assert.doesNotMatch(html, /\p{Script=Han}/u, id);
-    if (id === "agy") assert.match(html, /&lt;container-name&gt; node scripts\/agy-login.mjs example/);
   }
 });
 
@@ -143,7 +142,7 @@ test("form feedback resolves stored diagnostics and placeholders in the active l
     assert.equal(localizeError(source, "en"), expected);
     assert.equal(localizeError(source, "zh"), source);
   }
-  const message = { key: "cred.savedFetchFailed", vars: { saved: { key: "cred.saved" }, error: "agy 查询超时" } };
-  assert.match(renderFeedback(message, "zh"), /agy 查询超时/);
-  assert.match(renderFeedback(message, "en"), /Credentials saved, but fetching usage failed: The agy request timed out/);
+  const message = { key: "cred.savedFetchFailed", vars: { saved: { key: "cred.saved" }, error: "凭据续期失败，请稍后重试" } };
+  assert.match(renderFeedback(message, "zh"), /凭据续期失败，请稍后重试/);
+  assert.match(renderFeedback(message, "en"), /Credentials saved, but fetching usage failed: Credential renewal failed/);
 });

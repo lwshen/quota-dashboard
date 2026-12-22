@@ -129,7 +129,7 @@ export function laneMeta(
 }
 
 // Chinese fragments produced by provider adapters and by server-side laneMeta (history series,
-// agy/kimi extra windows). They stay Chinese in storage; English is applied at display time.
+// Kimi extra windows). They stay Chinese in storage; English is applied at display time.
 const TITLE_FRAGMENTS_EN: [RegExp, string][] = [
   [/5小时窗口/g, "5h window"], [/7天窗口/g, "7d window"], [/主窗口/g, "Primary window"], [/次窗口/g, "Secondary window"],
   [/模型窗口/g, "Model window"], [/周用量/g, "Weekly usage"], [/月用量/g, "Monthly usage"], [/月总用量/g, "Monthly total"],

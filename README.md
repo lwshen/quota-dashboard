@@ -34,7 +34,6 @@ Open **ACCOUNTS** → **+ ADD ACCOUNT**. Choose a provider card, enter an alias,
 | Codex       | Codex OAuth access token, recommended ChatGPT Account ID, optional refresh token | Session, weekly and Spark quotas, Credits, and reset-credit expiry when available |
 | Grok        | Grok CLI subscription token, optionally with refresh token and client ID         | Credit usage, reset time, product breakdown, prepaid balance                      |
 | RightAPI    | RightAPI user token                                                              | Prepaid balance                                                                   |
-| Antigravity | [Server-side agy login](#antigravity-agy-cli)                                    | Gemini and Claude/GPT session and weekly quotas                                   |
 
 **Import credentials.** Claude and Codex accept a JSON file or pasted JSON from `~/.claude/.credentials.json` and `~/.codex/auth.json`. For Grok, run `grok login` and import `~/.grok/auth.json`, or enter the account’s `key` as the access token. Grok requires a subscription token. Select an account if the file contains several. The browser parses these files locally and fills the form for review. Saving submits the supported credential fields.
 
@@ -124,24 +123,6 @@ The example binds to loopback for a reverse proxy on the same host. Serve the da
 ### Standalone Node server
 
 Run `pnpm build` and then `pnpm start` with the production settings above supplied as environment variables. Set `DATABASE_PATH` to an absolute path in a persistent, writable directory so the database stays outside the build output. Use the same HTTPS and proxy setup as Docker.
-
-### Antigravity (agy CLI)
-
-The Dockerfile installs a pinned agy binary when building for Linux AMD64 or ARM64. On a standalone host, install agy and put it on `PATH` or set `AGY_CLI_PATH` to its absolute path.
-
-Add an **Antigravity (agy CLI)** account and copy the command with its dashboard account ID from the account settings. Run it in an interactive terminal on the deployment host.
-
-```bash
-# Docker
-docker exec -it quota-dashboard node scripts/agy-login.mjs YOUR_ACCOUNT_ID
-
-# Standalone, from the repository root with the server’s environment
-node scripts/agy-login.mjs YOUR_ACCOUNT_ID
-```
-
-Follow the CLI prompt to sign in with Google and paste the authorization code into the same terminal. Exit agy with `/exit`, then click **REFETCH USAGE** (or **ENABLE & FETCH USAGE** for a new account) in the accounts console. Repeat this login if the session expires.
-
-Docker keeps login files on the data volume under `/app/apps/web/data/agy/`. A standalone install defaults to an `agy` directory next to the database. If you set `AGY_HOME_DIR`, use the same absolute path for both the server and the login script. agy stores each account’s OAuth token in a plaintext file under its own directory. Protect the data volume and any backups.
 
 ## Enable Feishu notifications
 

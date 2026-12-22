@@ -10,13 +10,13 @@ Quota Dashboard 是一个 pnpm workspace。`packages/core` 定义统一用量模
 | -------------------------------------------------------------- | --------------------------------------------------- |
 | `packages/core/src/model.ts`                                   | `UsageSnapshot`、`RateWindow`、用量和账单的字段语义 |
 | `packages/core/src/adapter.ts`、`registry.ts`、`providers/`    | 服务商描述、策略选择、协议实现和数据归一化          |
-| `packages/core/src/usage-fetcher.ts`                           | 可注入存储、HTTP 和 CLI 的通用采集流程              |
+| `packages/core/src/usage-fetcher.ts`                           | 可注入存储和 HTTP 客户端的通用采集流程              |
 | `packages/core/src/http.ts`、`net.ts`、`decode.ts`、`reset.ts` | 传输、URL 校验、容错解码和配额重置检测              |
 | `apps/web/app/`、`components/`、`client/`                      | 页面和路由入口、功能组件、浏览器交互                |
 | `apps/web/shared/`                                             | 纯计算、格式化、接口类型和凭据 JSON 解析            |
 | `apps/web/runtime/`                                            | Edge 与 Node 共用的配置读取和会话签名               |
 | `apps/web/server/`                                             | 凭据校验、安全、存储、用量采集和通知                |
-| `scripts/`                                                     | 本地环境初始化、agy 登录、边界检查和测试入口        |
+| `scripts/`                                                     | 本地环境初始化、本地用量导出、边界检查和测试入口    |
 
 ```mermaid
 flowchart TD
@@ -38,15 +38,13 @@ flowchart TD
 
 ## 用量采集
 
-浏览器从看板 API 读取归一化数据。Node 服务端负责向上游请求用量、注入凭据，并在需要时运行 CLI。这样可以在服务端访问本地凭据和 CLI，并将上游鉴权与浏览器隔离。
+浏览器从看板 API 读取归一化数据。Node 服务端使用已保存的凭据向上游请求用量，将上游鉴权与浏览器隔离。
 
 `server/usage/fetcher.ts` 接入 Core 的 `createUsageFetcher`。手动刷新和后台轮询在同一进程内按账号 ID 合并并发请求。采集流程按需续期 OAuth 凭据、调用服务商策略，再写入最新快照；成功的快照同时加入 `snapshot_history`。通知模块在写入前比较上一份成功快照，避免覆盖重置检测的基准。`instrumentation.ts` 在 Node 运行时启动后台轮询（默认 300 秒，最短 60 秒）并触发启动通知。
 
-每个 `ProviderDescriptor` 提供凭据字段和有序的 `ProviderFetchStrategy` 列表。`runPipeline` 选择适用策略，遇到错误时按策略的 `shouldFallback` 决定是否继续。添加服务商时，在 `packages/core/src/providers/` 实现策略和描述对象，经 `providers/index.ts` 和 `registry.ts` 注册，并更新 `model.ts` 的 `UsageProvider`。表单和基础卡片从描述对象读取字段。自定义 JSON 导入、CLI 登录或特殊展示需要对应的 Web 集成。
+每个 `ProviderDescriptor` 提供凭据字段和有序的 `ProviderFetchStrategy` 列表。`runPipeline` 选择适用策略，遇到错误时按策略的 `shouldFallback` 决定是否继续。添加服务商时，在 `packages/core/src/providers/` 实现策略和描述对象，经 `providers/index.ts` 和 `registry.ts` 注册，并更新 `model.ts` 的 `UsageProvider`。表单和基础卡片从描述对象读取字段。自定义 JSON 导入或特殊展示需要对应的 Web 集成。
 
 维护解析器时以 `model.ts` 为准：`usedPercent` 表示已用比例，缺失用量保留未知状态；不同的模型、时长和账单单位需要独立标识。Codex 的月度上限与独立购买的 Credits 可同时展示，重复报告的余额只计一次。Codex 的可选账单查询与 Grok 的备用查询失败时，应保留主要响应中已取得的数据。Claude、Codex 和 Grok 会保存轮换后的 Token 和上游返回的到期时间。永久续期错误等待凭据替换，临时错误遵循退避策略。对应协议行为由 `packages/core/tests/` 的离线样本覆盖。
-
-agy 通过 `server/usage/agy-runner.ts` 执行 `agy -p /usage --output-format json`，每个账号有独立的 HOME，查询在同一进程内串行执行。登录脚本和执行器必须指向同一个目录。删除账号或凭据时，服务端会尝试清理对应的 HOME；清理失败会记录警告。更新容器内的 agy 版本时，同步更新 [Dockerfile](../Dockerfile) 中的版本和两个架构的 SHA-512 校验值。
 
 ## API 与权限
 
