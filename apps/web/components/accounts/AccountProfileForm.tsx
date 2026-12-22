@@ -10,7 +10,7 @@ import type { AccountMeta, ProviderMeta } from "@/shared/provider-management";
 // Short credential-method hint under each provider card (codex2 shares Codex's).
 function methodKey(provider: string): MessageKey | null {
   const key = provider === "codex2" ? "codex" : provider;
-  return ["codex", "claude", "agy", "kimi", "moonshot", "grok", "rightapi"].includes(key) ? `method.${key}` as MessageKey : null;
+  return ["codex", "claude", "kimi", "moonshot", "grok", "rightapi"].includes(key) ? `method.${key}` as MessageKey : null;
 }
 
 export function AccountProfileForm({ account, providers, groups, initialGroup = "", onBusyChange, onSaved, onCancel }: {

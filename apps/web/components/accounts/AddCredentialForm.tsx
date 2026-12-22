@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { parseGrokAuthFile, type GrokAuthImport } from "@quota/core/grok-auth";
 import { useI18n } from "@/client/i18n";
 import { credentialStatus, type CredentialFieldMeta, type CredentialMeta, type ProviderMeta } from "@/shared/provider-management";
-import { agyLoginCommands } from "@/shared/agy";
 import { formatTimeOfDay, localizeFieldHelp, localizeFieldLabel, localizeTitle } from "@/shared/format";
 import { errorFeedback, localizeError, renderFeedback, type FeedbackText } from "@/shared/feedback";
 import { CredentialJsonImport } from "@/components/accounts/CredentialJsonImport";
@@ -33,10 +32,6 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
   const mainFields = provider.credentialFields.filter((f) => f.required || f.key === "accountId");
   const extraFields = provider.credentialFields.filter((f) => !mainFields.includes(f));
   const status = credentialStatus(credential);
-  const hasFields = provider.credentialFields.length > 0;
-  // A fieldless provider only needs a credentials row to be polled.
-  const canEnable = !hasFields && !credential;
-  const loginCommands = agyLoginCommands(accountId ?? provider.provider, lang);
   const label = (field: CredentialFieldMeta) => localizeFieldLabel(field.label, lang);
   const lastSync = formatTimeOfDay(credential?.fetchedAt);
 
@@ -84,7 +79,7 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
     try {
       const res = await fetch("/api/credentials", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accountId: accountId ?? provider.provider, ...(hasFields ? {} : { mode: "cli" }), fields, action: "replace" }),
+        body: JSON.stringify({ accountId: accountId ?? provider.provider, fields, action: "replace" }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -96,7 +91,7 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
       setRevealed({});
       setAccounts([]);
       setScope("");
-      const saved: FeedbackText = { key: hasFields ? "cred.saved" : "cred.enabledQuery" };
+      const saved: FeedbackText = { key: "cred.saved" };
       setFeedback(data.disabled
         ? { text: { key: "cred.savedDisabled", vars: { saved } } }
         : data.result?.error
@@ -218,23 +213,14 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
           <option value="">{t("cred.grokPickPlaceholder")}</option>{accounts.map((account) => <option key={account.scope} value={account.scope}>{account.label}</option>)}
         </select></div>}
       </section>}
-      {provider.provider === "agy" && <section className="cli-box">
-        <h3 className="mono">SERVER CLI AUTH :: AGY</h3>
-        <p className="cli-lead">{t("cred.agyTitle")}</p>
-        <p>{t("cred.agyHelp")}</p>
-        <p className="cli-label">{t("cred.agyDocker")}</p>
-        <code>{loginCommands.docker}</code>
-        <p className="cli-label">{t("cred.agyLocal")}</p>
-        <code>{loginCommands.local}</code>
-      </section>}
-      {hasFields && <section className="fields-section" aria-labelledby="credential-fields-title">
+      <section className="fields-section" aria-labelledby="credential-fields-title">
         <div className="section-head">
           <h3 id="credential-fields-title" className="mono">{t("cred.fieldsTitle")}</h3>
           <p>{t("cred.encryptedNote")}</p>
           {credential && <p>{t("cred.replaceNote")}</p>}
         </div>
         {mainFields.map(renderField)}
-      </section>}
+      </section>
       {extraFields.length > 0 && <details className="advanced" open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
         <summary className="mono">
           <span>{t("cred.advanced")}<span className="advanced-hint">{extraFields.some((field) => field.key === "refreshToken") ? t("cred.advancedRenew") : extraFields.map((field) => label(field).split(/[（(]/)[0]?.trim()).join(" · ")}</span></span>
@@ -243,10 +229,9 @@ export function AddCredentialForm({ provider, accountId, credential, onBusyChang
         <div className="advanced-body">{extraFields.map(renderField)}</div>
       </details>}
       {feedback && <p ref={feedbackRef} className={`feedback${feedback.error ? " error" : ""}`} role={feedback.error ? "alert" : "status"}>{renderFeedback(feedback.text, lang)}</p>}
-      {(hasFields || canEnable) && <div className="form-foot">
-        {hasFields && <button type="submit" className="btn-primary" disabled={busy || (accounts.length > 1 && !scope)}>{busy ? t("cred.processing") : provider.enabled ? t("cred.saveFetch") : t("cred.save")}</button>}
-        {canEnable && <button type="submit" className="btn-primary" disabled={busy}>{busy ? t("cred.processing") : t("cred.enableFetch")}</button>}
-      </div>}
+      <div className="form-foot">
+        <button type="submit" className="btn-primary" disabled={busy || (accounts.length > 1 && !scope)}>{busy ? t("cred.processing") : provider.enabled ? t("cred.saveFetch") : t("cred.save")}</button>
+      </div>
     </form>
   );
 }

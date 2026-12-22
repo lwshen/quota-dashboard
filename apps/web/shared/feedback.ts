@@ -18,7 +18,6 @@ export function localizeError(text: string, lang: Lang): string {
       ["Base URL 不被接受: ", "error.baseUrl"],
       ["无法解析主机: ", "error.hostLookup"],
       ["主机解析到私有地址: ", "error.privateAddress"],
-      ["agy 返回错误：", "error.agy"],
     ] as const) {
       if (message.startsWith(prefix)) {
         const rest = message.slice(prefix.length);

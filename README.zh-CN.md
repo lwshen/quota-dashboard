@@ -34,7 +34,6 @@ pnpm dev
 | Codex       | Codex OAuth Access Token，推荐填写 ChatGPT Account ID，可选 Refresh Token | 会话、周度和 Spark 配额、Credits，以及可获取的重置次数到期时间 |
 | Grok        | Grok CLI 订阅 Token，可选 Refresh Token 和 Client ID                      | 额度用量、重置时间、产品用量占比、预付余额                     |
 | RightAPI    | RightAPI 用户 Token                                                       | 预付余额                                                       |
-| Antigravity | [在服务器登录 agy](#antigravityagy-cli)                                   | Gemini 和 Claude/GPT 的会话及周配额                            |
 
 **导入凭据。** Claude 和 Codex 支持选择文件或粘贴 `~/.claude/.credentials.json` 和 `~/.codex/auth.json` 的 JSON 内容。Grok 可在运行 `grok login` 后导入 `~/.grok/auth.json`，也可手动将对应账号的 `key` 填入 Access Token。Grok 使用订阅凭据。文件包含多个账号时，先选择要导入的账号。浏览器在本地解析文件并填入表单，保存时只提交支持的凭据字段。
 
@@ -124,24 +123,6 @@ docker run -d --name quota-dashboard --restart unless-stopped \
 ### 独立 Node 服务
 
 运行 `pnpm build`，再通过环境变量传入上述生产配置后执行 `pnpm start`。将 `DATABASE_PATH` 设置为持久且可写的目录下的绝对路径，让数据库保存在构建产物之外。HTTPS 和反向代理的配置与 Docker 部署相同。
-
-### Antigravity（agy CLI）
-
-Dockerfile 在为 Linux AMD64 或 ARM64 构建镜像时会安装固定版本的 agy。独立部署需要在服务器安装 agy，并将其加入 `PATH`，或通过 `AGY_CLI_PATH` 指定二进制的绝对路径。
-
-创建「Antigravity (agy CLI)」账号后，从账号设置复制带有看板账号 ID 的命令，在部署服务器的交互式终端执行。
-
-```bash
-# Docker
-docker exec -it quota-dashboard node scripts/agy-login.mjs YOUR_ACCOUNT_ID
-
-# 独立部署，在仓库根目录使用与服务端相同的环境变量执行
-node scripts/agy-login.mjs YOUR_ACCOUNT_ID
-```
-
-按 CLI 提示在浏览器登录 Google，把授权码粘贴回同一个终端。输入 `/exit` 退出 agy，回到账号控制台点击「重新获取用量」（新账号为「启用并获取用量」）。登录失效时重复此流程。
-
-Docker 将登录文件保存在数据卷的 `/app/apps/web/data/agy/` 下。独立部署默认使用数据库同目录下的 `agy` 目录。显式设置 `AGY_HOME_DIR` 时，服务和登录脚本应使用同一个绝对路径。agy 将 OAuth Token 以明文文件写入各自的账号目录，请保护数据卷及备份。
 
 ## 启用飞书通知
 

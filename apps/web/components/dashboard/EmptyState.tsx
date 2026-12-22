@@ -48,7 +48,7 @@ export function EmptyState({ authed, onAdd, onOpenConsole, onSignIn }: {
           </li>
         ))}
       </ol>
-      <p className="empty-foot mono">SUPPORTED: CODEX · CLAUDE · ANTIGRAVITY · KIMI · MOONSHOT · GROK · RIGHTAPI</p>
+      <p className="empty-foot mono">SUPPORTED: CODEX · CLAUDE · KIMI · MOONSHOT · GROK · RIGHTAPI</p>
     </section>
   );
 }
