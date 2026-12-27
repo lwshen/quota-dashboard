@@ -397,6 +397,8 @@ textarea {
 
 .menu-anchor {
   position: relative;
+  /* Keep the right-aligned menu in view when the controls wrap. */
+  margin-inline-start: auto;
 }
 .menu-scrim {
   position: fixed;
