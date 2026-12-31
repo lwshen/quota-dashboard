@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createWebLoader } = require("./helpers/load-web.cjs");
 const {
-  applyIntervalSelection, assignModelColors, fitInterval, readInterval, readRange, readTrendByModel, readTrendMetric,
+  applyIntervalSelection, assignModelColors, busiestMinute, peakSearchBounds, fitInterval, readBaseRange, readInterval, readRange, readTrendByModel, readTrendMetric,
   trendAxisTop, trendBounds, trendUrl,
 } = createWebLoader().load("shared/trend-window");
 
@@ -48,6 +48,39 @@ test("switching intervals remembers the base range and restores it on Auto or a 
   assert.equal(restoredDaily.range, "7d");
   assert.equal(restoredDaily.interval, 1440);
   assert.equal(restoredDaily.baseRange, null);
+});
+
+test("a narrowed window keeps its base range in the URL and centers on the displayed bucket", () => {
+  const now = new Date(2026, 11, 28, 14, 15);
+  const peak = new Date(2026, 11, 22).getTime() / 60000;
+  for (const base of ["30d", { start: peak - 20160, end: peak + 2880 }]) {
+    const fitted = applyIntervalSelection(base, null, 60, peak, now);
+    assert.ok(fitted.range.start <= peak && fitted.range.end > peak);
+    for (const cost of [false, true]) {
+      const { searchParams } = new URL(
+        trendUrl(fitted.range, "", "", "", { cost, interval: 60, baseRange: fitted.baseRange }), "http://localhost");
+      assert.deepEqual(readRange(searchParams), fitted.range);
+      assert.deepEqual(readBaseRange(searchParams), base);
+    }
+  }
+  for (const query of ["range=7d&interval=60&base=30d", "start=300&end=470&base=30d", "start=300&end=470&interval=1&base=9-1", "start=300&end=470&interval=1"]) {
+    assert.equal(readBaseRange(new URLSearchParams(query)), null);
+  }
+});
+
+test("zooming into a day searches its hours for the busiest one", () => {
+  const now = new Date(2026, 11, 28, 14, 15);
+  const day = new Date(2026, 11, 22).getTime() / 60000;
+  const days = trendBounds({ start: day - 1440, end: day + 1440 }, 1440, now);
+  const hours = peakSearchBounds(days, day, 1, now);
+  assert.equal(hours.length, 25);
+  assert.equal(hours[0], day);
+  assert.equal(peakSearchBounds(days, day, 1440, now), null);
+  assert.equal(peakSearchBounds(days, day, 0, now), null);
+  assert.equal(peakSearchBounds(hours, day, 1, now), null);
+  const points = hours.slice(0, -1).map((minute, i) => ({ minute, tokens: i < 9 ? null : { total: i === 13 ? 9 : 1 } }));
+  assert.equal(busiestMinute(points), day + 13 * 60);
+  assert.equal(busiestMinute([{ minute: day, tokens: { total: 0 } }]), null);
 });
 
 test("assignModelColors gives distinct colors to co-occurring models and trendAxisTop scales tightly", () => {

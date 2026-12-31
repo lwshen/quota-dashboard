@@ -1,15 +1,16 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useI18n } from "@/client/i18n";
 import { intlLocale } from "@/shared/i18n";
 import { buildLocalUsageChart, compactTokens, MINUTE_MS, type LocalUsageTrend } from "@/shared/local-usage";
 import { costMetrics, summarizeUsage, usdFormatter, type Amount } from "@/shared/local-cost";
 import { assignModelColors, trendAxisTop } from "@/shared/trend-window";
 
-export function CostAnalysis({ trend, bounds, now, grain, byModel, minute, select, drill }: {
+export function CostAnalysis({ trend, bounds, now, grain, byModel, minute, pinned, hover, move, pin, onShown, drill }: {
   trend: LocalUsageTrend; bounds: number[]; now: number; grain: number; byModel: boolean;
-  minute: number | null; select: (minute: number) => void; drill: (start: number, end: number) => void;
+  minute: number | null; pinned: boolean; hover: (minute: number) => void; move: (minute: number) => void;
+  pin: (minute: number) => void; onShown: (minute: number | null) => void; drill: (start: number, end: number) => void;
 }) {
   const { t, lang } = useI18n();
   const locale = intlLocale(lang);
@@ -18,6 +19,16 @@ export function CostAnalysis({ trend, bounds, now, grain, byModel, minute, selec
   const { models, total, intervals, days } = useMemo(() => summarizeUsage(trend.points, columns), [trend, columns]);
   const ranked = useMemo(() => [...models].sort((a, b) => b[1].knownUsd - a[1].knownUsd), [models]);
   const colors = useMemo(() => assignModelColors(ranked.map(([name]) => name)), [ranked]);
+  // `peak` and `active` stay -1 when nothing was collected; the empty state below covers that case.
+  const peak = intervals.reduce((best, item, index) => columns[index]!.value !== null &&
+    (best < 0 || item.knownUsd > intervals[best]!.knownUsd) ? index : best, -1);
+  const index = minute === null ? -1 : columns.findIndex(c => minute >= c.minute && minute < c.end);
+  const active = index < 0 ? peak : index;
+  const shown = hasData ? columns[active]?.minute ?? null : null;
+  useEffect(() => {
+    onShown(shown);
+    return () => onShown(null);
+  }, [shown, onShown]);
   if (!hasData) return <div className="dlg-state" role="status"><h3>{t("lu.emptyTitle")}</h3><p>{t("lu.emptyDesc")}</p></div>;
 
   const usd = usdFormatter(locale);
@@ -29,11 +40,7 @@ export function CostAnalysis({ trend, bounds, now, grain, byModel, minute, selec
   const tone = (value: number | null) => !value ? "" : value < 0 ? "cost-loss" : "cost-gain";
   const stats = costMetrics(total);
   const coveredDays = [...days.values()].filter(day => day.covered).length;
-  const peak = intervals.reduce((best, item, index) => columns[index]!.value !== null &&
-    (best < 0 || item.knownUsd > intervals[best]!.knownUsd) ? index : best, -1);
   const top = trendAxisTop(intervals[peak]!.knownUsd, false);
-  const index = minute === null ? -1 : columns.findIndex(c => minute >= c.minute && minute < c.end);
-  const active = index < 0 ? peak : index;
   const current = columns[active]!;
   const selected = intervals[active]!;
   const detail = costMetrics(selected);
@@ -75,8 +82,7 @@ export function CostAnalysis({ trend, bounds, now, grain, byModel, minute, selec
         return <button type="button" key={column.minute} className={`cost-bar ${column.state}`}
           aria-label={`${when(column.minute, true)} · ${label}`} aria-pressed={active === i}
           tabIndex={i === active ? 0 : -1}
-          onFocus={() => select(column.minute)} onMouseEnter={() => select(column.minute)}
-          onClick={() => select(column.minute)}
+          onMouseEnter={() => hover(column.minute)} onClick={() => pin(column.minute)}
           onKeyDown={event => {
             if (event.key === "Enter" && canDrill) {
               event.preventDefault();
@@ -84,7 +90,11 @@ export function CostAnalysis({ trend, bounds, now, grain, byModel, minute, selec
             } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
               event.preventDefault();
               const next = event.key === "ArrowRight" ? event.currentTarget.nextElementSibling : event.currentTarget.previousElementSibling;
-              if (next instanceof HTMLButtonElement) next.focus();
+              const target = columns[event.key === "ArrowRight" ? i + 1 : i - 1];
+              if (target && next instanceof HTMLButtonElement) {
+                move(target.minute);
+                next.focus();
+              }
             }
           }}>
           {!missing && amount.hasUnpriced && <span className="cost-unknown" aria-hidden="true">?</span>}
@@ -106,6 +116,7 @@ export function CostAnalysis({ trend, bounds, now, grain, byModel, minute, selec
     <section className="trend-detail">
       <div><span className="trend-label">{t("trend.window")}</span>
         <strong className="mono">{when(current.minute, true)} – {when(current.end, true)}</strong>
+        <small>{t(pinned ? "trend.pinned" : "trend.pinHint")}</small>
         {current.partial && <small>{t("lu.partialNote")}</small>}</div>
       {unavailable ? <p>{unavailable}</p> : <dl>
         <div><dt>{t("cost.actual")}</dt><dd className="mono">{actual(selected)}</dd></div>

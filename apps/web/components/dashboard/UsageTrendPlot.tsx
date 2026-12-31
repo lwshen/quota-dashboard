@@ -1,15 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, Brush, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useI18n } from "@/client/i18n";
 import { intlLocale } from "@/shared/i18n";
 import { buildLocalUsageChart, compactTokens, formatRate, MINUTE_MS, tokensPerSecond, type LocalUsageTrend } from "@/shared/local-usage";
 import { assignModelColors, trendAxisTop } from "@/shared/trend-window";
 
-export function UsageTrendPlot({ trend, bounds, now, metric, byModel, grain, minute, select, drill }: {
+export function UsageTrendPlot({ trend, bounds, now, metric, byModel, grain, minute, pinned, hover, move, pin, onShown, drill }: {
   trend: LocalUsageTrend; bounds: number[]; now: number; metric: "tokens" | "tps"; byModel: boolean; grain: number;
-  minute: number | null; select: (minute: number) => void; drill: (start: number, end: number) => void;
+  minute: number | null; pinned: boolean; hover: (minute: number) => void; move: (minute: number) => void;
+  pin: (minute: number) => void; onShown: (minute: number | null) => void; drill: (start: number, end: number) => void;
 }) {
   const { lang, t } = useI18n();
   const locale = intlLocale(lang);
@@ -56,6 +57,11 @@ export function UsageTrendPlot({ trend, bounds, now, metric, byModel, grain, min
   const index = Math.max(window.startIndex, Math.min(window.endIndex, selected >= 0 ? selected : fallbackIndex));
   const current = chart.columns[index];
   const row = rows[index];
+  const shown = chart.hasData ? current?.minute ?? null : null;
+  useEffect(() => {
+    onShown(shown);
+    return () => onShown(null);
+  }, [shown, onShown]);
   const split = byModel && models.length > 0;
   const displayed = models.filter(model => !hidden.includes(model));
   const allHidden = split && displayed.length === 0;
@@ -108,19 +114,19 @@ export function UsageTrendPlot({ trend, bounds, now, metric, byModel, grain, min
         else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
           event.preventDefault();
           const i = Math.min(window.endIndex, Math.max(window.startIndex, index + (event.key === "ArrowRight" ? 1 : -1)));
-          select(rows[i]!.minute);
+          move(rows[i]!.minute);
         }
       }}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={rows} margin={{ left: 0, right: 14, top: 12, bottom: 4 }} accessibilityLayer={false}
-            onMouseMove={state => { if (typeof state.activeLabel === "number") select(state.activeLabel); }}
-            onClick={state => { if (typeof state.activeLabel === "number") select(state.activeLabel); }}>
+            onMouseMove={state => { if (typeof state.activeLabel === "number") hover(state.activeLabel); }}
+            onClick={state => { if (typeof state.activeLabel === "number") pin(state.activeLabel); }}>
             <CartesianGrid vertical={false} stroke="var(--border2)" />
             <XAxis dataKey="minute" tickFormatter={m => format(m)} minTickGap={24} tick={{ fill: "var(--dim)", fontSize: 11 }} />
             <YAxis width={48} domain={[0, yAxisTop]} ticks={[0, yAxisTop * 0.25, yAxisTop * 0.5, yAxisTop * 0.75, yAxisTop]}
               allowDataOverflow allowDecimals={isTps} tickFormatter={compactTokens} tick={{ fill: "var(--dim)", fontSize: 11 }} />
             <Tooltip content={() => null} cursor={false} />
-            <ReferenceLine x={current.minute} stroke="var(--dim)" strokeDasharray="3 4" />
+            <ReferenceLine x={current.minute} stroke={pinned ? "var(--info)" : "var(--dim)"} strokeDasharray={pinned ? undefined : "3 4"} />
             {series.map(s => <Line key={s.name} name={s.name} dataKey={s.value} stroke={s.color} strokeWidth={2}
               dot={{ r: isTps ? 3 : 2, fill: s.color }} activeDot={false} type="linear" isAnimationActive={false} />)}
             {rows.length > 1 && <Brush dataKey="minute" height={25} stroke="var(--dim)" fill="var(--group)" travellerWidth={7}
@@ -148,6 +154,7 @@ export function UsageTrendPlot({ trend, bounds, now, metric, byModel, grain, min
     </div>}
     <section className="trend-detail">
       <div><span className="trend-label">{t("trend.window")}</span><strong className="mono">{when}</strong>
+        <small>{t(pinned ? "trend.pinned" : "trend.pinHint")}</small>
         {current.partial && <small>{t("lu.partialNote")}</small>}
         {isTps && !split && chart.averageTps !== null && <small className="mono">{t("trend.rangeAvg")}: {formatRate(chart.averageTps, locale)} tok/s</small>}
       </div>
