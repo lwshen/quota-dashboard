@@ -67,7 +67,7 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
   const [tool, setTool] = useState<LocalUsageTool | "">("");
   const [model, setModel] = useState("");
   // The range travels with the data, so labels never mix a new range with the previous response.
-  const [data, setData] = useState<{ trend: LocalUsageTrend; range: LocalUsageRange; bounds: number[]; now: number } | null>(null);
+  const [data, setData] = useState<{ trend: LocalUsageTrend; range: LocalUsageRange; source: string; tool: string; bounds: number[]; now: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [reload, setReload] = useState(0);
@@ -103,7 +103,7 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
         if (!response.ok) throw new Error(String(response.status));
         const trend: LocalUsageTrend = await response.json();
         if (controller.signal.aborted) return;
-        setData({ trend, range, bounds, now: now.getTime() });
+        setData({ trend, range, source, tool, bounds, now: now.getTime() });
         setLoadError(null);
       } catch {
         // Background refreshes keep the last chart; only the first load shows the error state.
@@ -261,6 +261,13 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
   const deviceName = t("lu.deviceName");
   const autoCommand = `export LOCAL_USAGE_UPLOAD_TOKEN=<token>\nexport LOCAL_USAGE_DASHBOARD_URL=${origin}\nnode scripts/export-local-usage.mjs "${deviceName}" --watch`;
   const manualCommand = `node scripts/export-local-usage.mjs "${deviceName}" > local-usage.json`;
+  // A new range or filter keeps the previous chart on screen, so mark it as outdated until the response lands.
+  const updating = loading && data !== null;
+  // Until then the option lists still belong to the previous device or tool and must not be picked from.
+  const toolsStale = updating && data.source !== source;
+  const modelsStale = toolsStale || (updating && data.tool !== tool);
+  // Keep an active filter listed even when the response no longer offers it; otherwise the select would show "all".
+  const withActive = <T extends string>(items: T[], active: T | "") => active && !items.includes(active) ? [active, ...items] : items;
   const showFilters = !firstRun && loadError !== "lu.errorExpired" && trend !== undefined;
 
   let body;
@@ -516,32 +523,32 @@ export function LocalUsageDialog({ onClose, onSignIn }: { onClose: () => void; o
                 <span className="mono">{t("lu.device")}</span>
                 <select className="input select mono" value={source} onChange={(event) => { setSource(event.target.value); setTool(""); setModel(""); }}>
                   <option value="">{t("lu.allDevices", { count: String(trend.sources.length) })}</option>
-                  {trend.sources.map((item) => <option key={item} value={item}>{item}</option>)}
+                  {withActive(trend.sources, source).map((item) => <option key={item} value={item}>{item}</option>)}
                 </select>
               </label>
               <label className="lu-filter">
                 <span className="mono">{t("lu.tool")}</span>
-                <select className="input select mono" value={tool} onChange={(event) => { setTool(event.target.value as LocalUsageTool | ""); setModel(""); }}>
+                <select className="input select mono" value={tool} disabled={toolsStale} onChange={(event) => { setTool(event.target.value as LocalUsageTool | ""); setModel(""); }}>
                   <option value="">{t("lu.allTools")}</option>
-                  {trend.tools.map((item) => <option key={item} value={item}>{LOCAL_USAGE_TOOLS[item]}</option>)}
+                  {withActive(trend.tools, tool).map((item) => <option key={item} value={item}>{LOCAL_USAGE_TOOLS[item]}</option>)}
                 </select>
               </label>
               <label className="lu-filter">
                 <span className="mono">{t("lu.model")}</span>
-                <select className="input select mono" value={model} onChange={(event) => setModel(event.target.value)}>
+                <select className="input select mono" value={model} disabled={modelsStale} onChange={(event) => setModel(event.target.value)}>
                   <option value="">{t("lu.allModels")}</option>
-                  {trend.models.map((item) => <option key={item} value={item}>{item}</option>)}
+                  {withActive(trend.models, model).map((item) => <option key={item} value={item}>{item}</option>)}
                 </select>
               </label>
-              <div className="lu-refresh mono">
+              <div className="lu-refresh mono" role="status" data-updating={updating || undefined}>
                 <span className="lu-refresh-dot" aria-hidden="true" />
-                <span>{t("lu.autoRefresh")}</span>
+                <span>{t(updating ? "lu.loading" : "lu.autoRefresh")}</span>
               </div>
             </div>
           </div>
         ) : null}
 
-        {body}
+        <div className="lu-result" data-updating={updating || undefined}>{body}</div>
       </div>
     </dialog>
   );

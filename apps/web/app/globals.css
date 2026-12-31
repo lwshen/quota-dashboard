@@ -2044,6 +2044,16 @@ textarea {
   background: var(--good);
 }
 
+.lu-refresh[data-updating] {
+  color: var(--info-ink);
+}
+
+/* The delay keeps fast responses from flickering. */
+.lu-result[data-updating] {
+  opacity: 0.35;
+  transition: opacity 0.15s 0.15s;
+}
+
 .lu-stats dd {
   white-space: nowrap;
 }

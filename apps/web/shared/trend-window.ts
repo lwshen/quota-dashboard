@@ -10,6 +10,8 @@ export interface TrendUrlOptions {
   metric?: TrendMetric;
   byModel?: boolean;
   interval?: Interval;
+  /** The range the user chose before a fine interval narrowed it; keeps "restore range" working after navigation. */
+  baseRange?: LocalUsageRange | null;
 }
 
 // High-contrast categorical palette paired for light and dark themes so adjacent models stay distinct.
@@ -65,6 +67,18 @@ export function readRange(params: Pick<URLSearchParams, "get">): LocalUsageRange
   return preset === "7d" || preset === "30d" || preset === "mtd" ? preset : "today";
 }
 
+/** Only meaningful next to a narrowed window with an explicit interval; anything else is ignored. */
+export function readBaseRange(params: Pick<URLSearchParams, "get">): LocalUsageRange | null {
+  if (typeof readRange(params) === "string" || !readInterval(params)) return null;
+  const base = params.get("base") ?? "";
+  if (base === "today" || base === "7d" || base === "30d" || base === "mtd") return base;
+  const custom = /^(\d+)-(\d+)$/.exec(base);
+  if (!custom) return null;
+  const start = Number(custom[1]);
+  const end = Number(custom[2]);
+  return validWindow(start, end) ? { start, end } : null;
+}
+
 export function readInterval(params: Pick<URLSearchParams, "get">): Interval {
   const value = Number(params.get("interval") ?? 0);
   return (INTERVALS as readonly number[]).includes(value) ? value as Interval : 0;
@@ -97,6 +111,10 @@ export function trendUrl(
   if (options?.metric === "tps") params.set("metric", "tps");
   if (options?.byModel === false) params.set("group", "total");
   if (options?.interval) params.set("interval", String(options.interval));
+  if (options?.interval && options.baseRange && typeof range === "object") {
+    const base = options.baseRange;
+    params.set("base", typeof base === "string" ? base : `${base.start}-${base.end}`);
+  }
   return `${options?.cost ? "/cost-analysis" : "/usage-trend"}?${params}`;
 }
 
@@ -124,6 +142,27 @@ export function fitInterval(bounds: number[], anchor: number): TimeWindow | null
   const index = bounds.findIndex(end => end > anchor) - 1;
   const start = Math.floor(Math.max(0, index) / 60) * 60;
   return { start: bounds[start]!, end: bounds[Math.min(start + 60, bounds.length - 1)]! };
+}
+
+/**
+ * Hour boundaries to search before a finer interval zooms into a day-sized bucket, or null when the bucket is
+ * already small enough. A day starts at midnight, so zooming to its first hour would usually show an empty chart.
+ */
+export function peakSearchBounds(bounds: number[], minute: number, grain: Interval, now: Date): number[] | null {
+  const index = bounds.findIndex(end => end > minute) - 1;
+  if (!grain || grain >= 1440 || index < 0) return null;
+  const start = bounds[index]!;
+  const end = bounds[index + 1]!;
+  return end - start > 60 ? trendBounds({ start, end }, 60, now) : null;
+}
+
+/** Start of the busiest interval, or null when nothing was recorded. */
+export function busiestMinute(points: { minute: number; tokens: { total: number } | null }[]): number | null {
+  let best: { minute: number; total: number } | null = null;
+  for (const { minute, tokens } of points) {
+    if (tokens && tokens.total > (best?.total ?? 0)) best = { minute, total: tokens.total };
+  }
+  return best?.minute ?? null;
 }
 
 /**

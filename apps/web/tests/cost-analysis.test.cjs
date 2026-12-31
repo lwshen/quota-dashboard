@@ -24,7 +24,7 @@ function fixture(t, buckets) {
     const summary = summarizeUsage(trend.points, columns);
     const render = () => webRequire("react-dom/server").renderToStaticMarkup(
       webRequire("react").createElement(loader.load("components/dashboard/CostAnalysis").CostAnalysis,
-        { trend, bounds, now, grain: 60, byModel: true, minute: null }));
+        { trend, bounds, now, grain: 60, byModel: true, minute: null, onShown() {} }));
     return { ...summary, columns, metrics: costMetrics(summary.total), render };
   };
 }
